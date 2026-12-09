@@ -18,6 +18,7 @@
 #include "InstanceScript.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellHistory.h"
 #include "GameObjectAI.h"
 #include "TemporarySummon.h"
 #include "Cell.h"
@@ -513,10 +514,10 @@ public:
             instance->DoAction(ACTION_CHECK_RUNES);
         }
 
-        if (uint32 cooldown = player->GetSpellCooldownDelay(SPELL_AQUAL_QUINTESSENCE))
+        if (player->GetSpellHistory()->GetRemainingCooldown(SPELL_AQUAL_QUINTESSENCE))
         {
             int32 cooldownredux = sConfigMgr->GetOption<int>("IndividualProgression.MoltenCore.AqualEssenceCooldownReduction", 0);
-            player->ModifySpellCooldown(SPELL_AQUAL_QUINTESSENCE, -(cooldownredux * MINUTE * IN_MILLISECONDS));
+            player->GetSpellHistory()->ModifyCooldown(SPELL_AQUAL_QUINTESSENCE, -(cooldownredux * MINUTE * IN_MILLISECONDS));
         }
 
         return true;

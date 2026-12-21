@@ -776,6 +776,51 @@ public:
         }
     }
 
+    struct DeadminesPatrol
+    {
+        uint32 bossEntry;
+        ObjectGuid::LowType leaderSpawnId;
+        uint32 delayMs;
+    };
+
+    // Delays for Rhahk'Zor and Sneed are from vMaNGOS instance_deadmines.cpp; Gilnid's is a guess.
+    static constexpr DeadminesPatrol DEADMINES_PATROLS[] =
+    {
+        { RHAHK_ZOR, 79244, 45000 },
+        { SNEED,     79170,  4000 },
+        { SNEED,     79373,  4000 },
+        { GILNID,    79283,  4000 }
+    };
+
+    // No smart_scripts row reacts to a movement inform with this id.
+    static constexpr uint32 DEADMINES_PATROL_POINT_ID = 90001;
+
+    static void SendDeadminesPatrols(Creature* boss)
+    {
+        Map* map = boss->GetMap();
+        Position const dest = boss->GetPosition();
+
+        for (DeadminesPatrol const& patrol : DEADMINES_PATROLS)
+        {
+            if (patrol.bossEntry != boss->GetEntry())
+                continue;
+
+            auto range = map->GetCreatureBySpawnIdStore().equal_range(patrol.leaderSpawnId);
+            for (auto it = range.first; it != range.second; ++it)
+            {
+                Creature* leader = it->second;
+                leader->m_Events.AddEventAtOffset([leader, dest]()
+                {
+                    if (!leader->IsAlive() || leader->IsInCombat())
+                        return;
+
+                    leader->GetMotionMaster()->MovePoint(DEADMINES_PATROL_POINT_ID, dest);
+                    leader->SignalFormationMovement();
+                }, Milliseconds(patrol.delayMs));
+            }
+        }
+    }
+
     void OnPlayerCreatureKill(Player* killer, Creature* killed) override
     {
         if (!sIndividualProgression->enabled || !killed || !killer || !killer->IsInWorld())
@@ -825,6 +870,8 @@ public:
                         break;
                     }
                 }
+
+                SendDeadminesPatrols(killed);
             }
             return;
         }

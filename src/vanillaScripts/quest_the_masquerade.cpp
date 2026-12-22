@@ -19,7 +19,9 @@
 #include "ScriptedGossip.h"
 #include "Player.h"
 #include "SpellInfo.h"
+#include "Group.h"
 
+#include "IndividualProgression.h"
 #include "ProgressionSystem.h"
 
 enum TheGreatMasquerade
@@ -53,6 +55,11 @@ enum TheGreatMasquerade
     EVENT_REGINALD_SAY_2 = 6,
     EVENT_KATRANA_SAY_1 = 7,
     EVENT_CHECK_PLAYER = 67,
+    EVENT_CHECK_ONYXIA_GUARDS = 73,
+    EVENT_COLLECT_PARTICIPANTS = 74,
+
+    // gossip_menu_option 12580
+    WINDSOR_OPTION_ENTER_KEEP = 0,
 
     // Speech
     SAY_REGINALD_SHOO_HORSE = 0,
@@ -118,6 +125,21 @@ enum TheGreatMasquerade
     SPELL_WINDSOR_DEATH = 20465
 };
 
+Position const AnduinExit = { -8505.770f, 338.312f, 120.886f }; // the door of the hall, 66 yards from his throne spot
+
+float const MasqueradeCreditRange = 60.0f;
+char const* const MasqueradeOverText = "Lady Prestor was unmasked long ago. The march on Stormwind Keep belongs to a time you have left behind.";
+
+bool IsMasqueradeOver(Player* player)
+{
+    return sIndividualProgression->hasPassedProgression(player, PROGRESSION_PRE_TBC);
+}
+
+void WhisperMasqueradeOver(Creature* creature, Player* player)
+{
+    creature->Whisper(MasqueradeOverText, LANG_UNIVERSAL, player);
+}
+
 class DelayedEmoteEvent : public BasicEvent
 {
 public:
@@ -142,7 +164,11 @@ public:
 
     bool Execute(uint64 /*time*/, uint32 /*diff*/)
     {
-        _invoker->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NON_ATTACKABLE);
+        // The scene may have ended and turned the guard back into a Royal Guard.
+        if (_invoker->GetEntry() != NPC_ONYXIA_GUARD)
+            return true;
+
+        _invoker->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NON_ATTACKABLE);
         if (Creature* bolvar = _invoker->FindNearestCreature(NPC_BOLVAR, 50.0f))
         {
             _invoker->AI()->AttackStart(bolvar);
@@ -163,14 +189,42 @@ public:
 
     bool Execute(uint64 /*time*/, uint32 /*diff*/)
     {
-        _invoker->DespawnOrUnsummon();
-        _invoker->SetRespawnTime(5);
+        if (_invoker->IsRespawnCompatibilityMode())
+        {
+            _invoker->DespawnOrUnsummon();
+            _invoker->SetRespawnTime(5);
+        }
+        else
+        {
+            // Dynamic respawn ignores SetRespawnTime; Map::Update processes respawns every 5 s, so 1 s here means 1-6 s away.
+            _invoker->DespawnOrUnsummon(0ms, 1s);
+        }
         return true;
     }
 
 private:
     Creature* _invoker;
 
+};
+
+// Walks Anduin out of the hall and despawns him when he is there. It runs on his own event queue, so it outlives Windsor.
+class DelayedAnduinLeaveEvent : public BasicEvent
+{
+public:
+    DelayedAnduinLeaveEvent(Creature* invoker, uint32 checks) : _invoker(invoker), _checks(checks) { }
+
+    bool Execute(uint64 /*time*/, uint32 /*diff*/)
+    {
+        if (_invoker->GetExactDist2d(AnduinExit.GetPositionX(), AnduinExit.GetPositionY()) < 2.0f || _checks >= 60)
+            _invoker->DespawnOrUnsummon(3s); // stands still for 3 s so a watcher sees where he ended
+        else
+            _invoker->m_Events.AddEvent(new DelayedAnduinLeaveEvent(_invoker, _checks + 1), _invoker->m_Events.CalculateTime(1000));
+        return true;
+    }
+
+private:
+    Creature* _invoker;
+    uint32 _checks;
 };
 
 class npc_squire_rowe : public CreatureScript
@@ -209,7 +263,7 @@ public:
                     break;
                 case 2:
                     me->HandleEmoteCommand(EMOTE_ONESHOT_KNEEL);
-                    if (Creature* reginald = me->SummonCreature(NPC_REGINALD_WINDSOR, -9161.673828f, 351.799713f, 87.906525f, TEMPSUMMON_MANUAL_DESPAWN))
+                    if (Creature* reginald = me->SummonCreature(NPC_REGINALD_WINDSOR, -9161.673828f, 351.799713f, 87.906525f, 0.892574f, TEMPSUMMON_MANUAL_DESPAWN))
                     {
                         reginald->SetPhaseMask(PHASEMASK_MASQUERADE, true);
                         reginald->setActive(true);
@@ -264,6 +318,23 @@ public:
         EventMap _events;
         ObjectGuid _playerGUID;
     };
+
+    bool OnGossipHello(Player* player, Creature* me) override
+    {
+        if (!IsMasqueradeOver(player))
+            return false;
+
+        if (!player->GetQuestRewardStatus(QUEST_THE_GREAT_MASQUERADE) &&
+            (player->GetQuestStatus(QUEST_THE_GREAT_MASQUERADE) != QUEST_STATUS_NONE ||
+             player->GetQuestStatus(QUEST_STORMWIND_RENDEZVOUZ) == QUEST_STATUS_COMPLETE ||
+             player->GetQuestRewardStatus(QUEST_STORMWIND_RENDEZVOUZ)))
+            WhisperMasqueradeOver(me, player);
+
+        // Quests only: the database menu holds the start option.
+        player->PrepareQuestMenu(me->GetGUID());
+        SendGossipMenuFor(player, player->GetGossipTextId(me), me);
+        return true;
+    }
 
     bool OnGossipSelect(Player* player, Creature* me, uint32 /*menuId*/, uint32 gossipListId) override
     {
@@ -324,7 +395,11 @@ public:
         {
             if (actionId == ACTION_RESET_MASQUERADE)
             {
-                me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+                RestoreKeep();
+
+                // He stays 10 s more, without his quest and keep option.
+                me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+                _waitingAtKeep = false;
 
                 ObjectGuid::LowType guid = GUID_ROWE;
                 if (Creature* rowe = GetCreature(guid))
@@ -344,9 +419,53 @@ public:
                 _events.ScheduleEvent(46, 3s);
 
             if (actionId == ACTION_INCREASE_DEATH_COUNTER)
+                CheckOnyxiaGuards();
+        }
+
+        // The guards are database spawns, not Windsor's summons, so SummonedCreatureDies never fires for them: count from the list.
+        void CheckOnyxiaGuards()
+        {
+            if (_guardsDone)
+                return;
+
+            for (ObjectGuid const& guid : _onyxiaGuardGUIDs)
+                if (Creature* guard = ObjectAccessor::GetCreature(*me, guid))
+                    if (guard->IsAlive() && guard->GetEntry() == NPC_ONYXIA_GUARD)
+                        return;
+
+            _guardsDone = true;
+            _events.ScheduleEvent(68, 3s);
+        }
+
+        // Puts the keep back as it was before the scene: living Onyxia guards are Royal Guards again and Bolvar is himself.
+        // Dead guards respawn as 1756 from their spawn data.
+        void RestoreKeep()
+        {
+            for (ObjectGuid const& guid : _onyxiaGuardGUIDs)
             {
-                if (!me->FindNearestCreature(NPC_ONYXIA_GUARD, 20.0f))
-                    _events.ScheduleEvent(68, 3s);
+                Creature* guard = ObjectAccessor::GetCreature(*me, guid);
+                if (!guard || !guard->IsAlive() || guard->GetEntry() != NPC_ONYXIA_GUARD)
+                    continue;
+
+                guard->CombatStop(true);
+                guard->UpdateEntry(NPC_ROYAL_GUARD, guard->GetCreatureData(), true, true);
+                guard->GetMotionMaster()->MoveTargetedHome();
+            }
+            _onyxiaGuardGUIDs.clear();
+            _guardsDone = true; // stops the poll, so a reset cannot restart the ending
+
+            // The emote is only known once the scene has touched him (event 59).
+            if (_bolvarEmote)
+            {
+                if (Creature* bolvar = me->FindNearestCreature(NPC_BOLVAR, 20.0f))
+                {
+                    uint32 npcFlags, unitFlags, dynamicFlags;
+                    ObjectMgr::ChooseCreatureFlags(bolvar->GetCreatureTemplate(), npcFlags, unitFlags, dynamicFlags, bolvar->GetCreatureData());
+                    bolvar->SetFaction(bolvar->GetCreatureTemplate()->faction);
+                    bolvar->ReplaceAllNpcFlags(NPCFlags(npcFlags));
+                    bolvar->SetUInt32Value(UNIT_NPC_EMOTESTATE, *_bolvarEmote);
+                }
+                _bolvarEmote.reset();
             }
         }
 
@@ -362,10 +481,67 @@ public:
 
                 _events.ScheduleEvent(1, 2s);
                 _playerGUID = guid;
+                _participants.insert(guid);
             }
             else if (index == ACTION_START_MASQUERADE)
             {
+                _participants.insert(guid);
+                if (_masqueradeStarted)
+                    return;
+
+                _masqueradeStarted = true;
                 _events.ScheduleEvent(EVENT_REGINALD_SAY_2, 5s);
+                _events.ScheduleEvent(EVENT_COLLECT_PARTICIPANTS, 5s);
+                Talk(SAY_REGINALD_MASQUERADE_1);
+                me->SetWalk(true);
+
+                if (Creature* rowe = me->FindNearestCreature(NPC_SQUIRE_ROWE, 20.0f))
+                    rowe->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            }
+        }
+
+        // Only players in the world on his map: hasPassedProgression is false for anyone else.
+        void ForEachParticipant(std::function<void(Player*)> const& worker)
+        {
+            for (ObjectGuid const& guid : _participants)
+                if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                    worker(player);
+        }
+
+        // Group members with the quest join and stay, also after the group breaks up.
+        void CollectParticipants()
+        {
+            GuidVector joiners;
+            ForEachParticipant([&](Player* participant)
+            {
+                if (Group* group = participant->GetGroup())
+                    group->DoForAllMembers([&](Player* member)
+                    {
+                        if (member->IsInMap(me) && member->GetQuestStatus(QUEST_THE_GREAT_MASQUERADE) == QUEST_STATUS_INCOMPLETE && !IsMasqueradeOver(member))
+                            joiners.push_back(member->GetGUID());
+                    });
+            });
+            _participants.insert(joiners.begin(), joiners.end());
+        }
+
+        void sGossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
+        {
+            CloseGossipMenuFor(player);
+
+            switch (gossipListId)
+            {
+                case WINDSOR_OPTION_ENTER_KEEP:
+                    if (!_waitingAtKeep)
+                        return;
+
+                    _waitingAtKeep = false;
+                    me->m_Events.AddEvent(new DelayedEmoteEvent(me, EMOTE_ONESHOT_POINT), me->m_Events.CalculateTime(1000));
+                    Talk(SAY_REGINALD_MOVE_IN_KEEP);
+                    DoAction(ACTION_START_ESCORT);
+                    me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -403,7 +579,7 @@ public:
                     _events.ScheduleEvent(3, 1ms);
                     break;
                 case 3:
-                    me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+                    me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
                     _events.ScheduleEvent(EVENT_DISMOUNT, 3s);
                     break;
                 case 4:
@@ -475,11 +651,14 @@ public:
                     _events.ScheduleEvent(45, 1ms);
                     break;
                 case 26: // Keep gossip
+                    // The keep's guards stay at their posts, so they are there when Onyxia is revealed.
+                    _canGreet = false;
                     _events.ScheduleEvent(EVENT_CHECK_PLAYER, 300s);
                     Talk(SAY_REGINALD_BEFORE_KEEP);
                     me->GetMotionMaster()->Clear();
                     me->SetFacingTo(5.41f);
                     me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    _waitingAtKeep = true;
                     break;
                 case 27:
                     _events.ScheduleEvent(47, 1ms);
@@ -617,6 +796,8 @@ public:
                         break;
                     }
                     case 8:
+                        // Others can accept until he sets off.
+                        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
                         me->GetMotionMaster()->MovePoint(4, -8997.63f, 486.402f, 96.622f);
                         break;
                     case 9:
@@ -748,64 +929,65 @@ public:
                         break;
                     case 25:
                         _canGreet = true;
-                        me->GetMotionMaster()->MovePoint(6, -8953.17f, 518.537f, 96.355f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        // Pathing on, so he keeps to the floor also once the core honours generatePath=false
+                        me->GetMotionMaster()->MovePoint(6, -8953.17f, 518.537f, 96.355f);
                         break;
                     case 26:
-                        me->GetMotionMaster()->MovePoint(7, -8936.33f, 501.777f, 94.066f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(7, -8936.33f, 501.777f, 94.066f);
                         break;
                     case 27:
-                        me->GetMotionMaster()->MovePoint(8, -8922.52f, 498.45f, 93.869f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(8, -8922.52f, 498.45f, 93.869f);
                         break;
                     case 28:
-                        me->GetMotionMaster()->MovePoint(9, -8907.64f, 509.941f, 93.840f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(9, -8907.64f, 509.941f, 93.840f);
                         break;
                     case 29:
-                        me->GetMotionMaster()->MovePoint(10, -8925.26f, 542.51f, 94.274f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(10, -8925.26f, 542.51f, 94.274f);
                         break;
                     case 30:
-                        me->GetMotionMaster()->MovePoint(11, -8832.28f, 622.285f, 93.686f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(11, -8832.28f, 622.285f, 93.686f);
                         break;
                     case 31:
-                        me->GetMotionMaster()->MovePoint(12, -8824.8f, 621.713f, 94.084f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(12, -8824.8f, 621.713f, 94.084f);
                         break;
                     case 32:
-                        me->GetMotionMaster()->MovePoint(13, -8796.46f, 590.922f, 97.466f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(13, -8796.46f, 590.922f, 97.466f);
                         break;
                     case 33:
-                        me->GetMotionMaster()->MovePoint(14, -8769.85f, 607.883f, 97.118f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(14, -8769.85f, 607.883f, 97.118f);
                         break;
                     case 34:
-                        me->GetMotionMaster()->MovePoint(15, -8737.14f, 574.741f, 97.398f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(15, -8737.14f, 574.741f, 97.398f);
                         break;
                     case 35:
-                        me->GetMotionMaster()->MovePoint(16, -8746.27f, 563.446f, 97.399f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(16, -8746.27f, 563.446f, 97.399f);
                         break;
                     case 36:
-                        me->GetMotionMaster()->MovePoint(17, -8745.5f, 557.877f, 97.704f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(17, -8745.5f, 557.877f, 97.704f);
                         break;
                     case 37:
-                        me->GetMotionMaster()->MovePoint(18, -8730.95f, 541.477f, 101.12f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(18, -8730.95f, 541.477f, 101.12f);
                         break;
                     case 38:
-                        me->GetMotionMaster()->MovePoint(19, -8713.16f, 520.692f, 97.227f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(19, -8713.16f, 520.692f, 97.227f);
                         break;
                     case 39:
-                        me->GetMotionMaster()->MovePoint(20, -8677.09f, 549.614f, 97.438f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(20, -8677.09f, 549.614f, 97.438f);
                         break;
                     case 40:
-                        me->GetMotionMaster()->MovePoint(21, -8655.72f, 552.732f, 96.941f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(21, -8655.72f, 552.732f, 96.941f);
                         break;
                     case 41:
-                        me->GetMotionMaster()->MovePoint(22, -8641.68f, 540.516f, 98.972f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(22, -8641.68f, 540.516f, 98.972f);
                         break;
                     case 42:
-                        me->GetMotionMaster()->MovePoint(23, -8620.08f, 520.120f, 102.812f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(23, -8620.08f, 520.120f, 102.812f);
                         break;
                     case 43:
-                        me->GetMotionMaster()->MovePoint(24, -8591.09f, 492.553f, 104.032f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(24, -8591.09f, 492.553f, 104.032f);
                         break;
                     case 44:
-                        me->GetMotionMaster()->MovePoint(25, -8562.45f, 463.583f, 104.517f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(25, -8562.45f, 463.583f, 104.517f);
                         break;
                     case 45: // Break here, before keep.
                         Summons.DespawnAll();
@@ -818,7 +1000,7 @@ public:
                         me->GetMotionMaster()->MovePoint(28, -8455.95f, 351.225f, 120.88f);
                         break;
                     case 48: // Say something
-                        me->GetMotionMaster()->MovePoint(29, -8446.87f, 339.904f, 121.33f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+                        me->GetMotionMaster()->MovePoint(29, -8446.87f, 339.904f, 121.33f);
                         break;
                     case 49:
                         _events.ScheduleEvent(50, 9s);
@@ -891,6 +1073,7 @@ public:
                     case 59:
                         if (Creature* bolvar = me->FindNearestCreature(NPC_BOLVAR, 20.0f))
                         {
+                            _bolvarEmote = bolvar->GetUInt32Value(UNIT_NPC_EMOTESTATE);
                             bolvar->SetFaction(11);
                             bolvar->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
                             bolvar->AI()->Talk(SAY_BOLVAR_TO_ANDUINN);
@@ -898,8 +1081,8 @@ public:
                         if (Creature* anduinn = me->FindNearestCreature(NPC_ANDUINN, 20.0f))
                         {
                             anduinn->SetWalk(true);
-                            anduinn->GetMotionMaster()->MovePoint(1, -8505.770f, 338.312f, 120.886f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, true);
-                            anduinn->DespawnOrUnsummon(5s);
+                            anduinn->GetMotionMaster()->MovePoint(1, AnduinExit.GetPositionX(), AnduinExit.GetPositionY(), AnduinExit.GetPositionZ(), FORCED_MOVEMENT_NONE, 0.0f, 0.0f, true);
+                            anduinn->m_Events.AddEvent(new DelayedAnduinLeaveEvent(anduinn, 0), anduinn->m_Events.CalculateTime(1000));
                         }
                         break;
                     case 60:
@@ -924,12 +1107,14 @@ public:
 
                                 itr->UpdateEntry(NPC_ONYXIA_GUARD, nullptr);
                                 itr->AI()->SetGUID(me->GetGUID());
-                                itr->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NON_ATTACKABLE);
+                                itr->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NON_ATTACKABLE);
                                 itr->m_Events.AddEvent(new DelayedAttackStartEvent(itr), itr->m_Events.CalculateTime(8000));
+                                _onyxiaGuardGUIDs.push_back(itr->GetGUID());
                                 counter++;
                             }
                         }
 
+                        _events.ScheduleEvent(EVENT_CHECK_ONYXIA_GUARDS, 1s);
                         _events.ScheduleEvent(61, 5s);
                         _events.ScheduleEvent(66, 6s);
                         break;
@@ -982,8 +1167,10 @@ public:
                             bolvar->GetMotionMaster()->MovePoint(1, -8448.279f, 338.398f, 121.329f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
                             bolvar->SetFacingToObject(me);
                             bolvar->SetStandState(UNIT_STAND_STATE_KNEEL);
+                            _events.ScheduleEvent(69, 3s);
                         }
-                        _events.ScheduleEvent(69, 3s);
+                        else
+                            _events.ScheduleEvent(70, 3s); // no Bolvar to kneel or answer, the scene goes on without him
                         break;
                     case 69:
                         if (Creature* bolvar = me->FindNearestCreature(NPC_BOLVAR, 20.0f))
@@ -1005,14 +1192,29 @@ public:
                             bolvar->SetSpeed(MOVE_WALK, 1.0f);
                             bolvar->SetWalk(true);
                             bolvar->GetMotionMaster()->MoveTargetedHome();
-                            bolvar->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
-
-                            if (Player* player = ObjectAccessor::FindConnectedPlayer(_playerGUID))
-                                player->GroupEventHappens(QUEST_THE_GREAT_MASQUERADE, me);
-
-                            DoAction(ACTION_RESET_MASQUERADE);
-                            me->DespawnOrUnsummon(10s);
                         }
+
+                        // Credit, the reset and the despawn run with or without Bolvar. The reset also gives him his faction, flags and emote back.
+                        CollectParticipants();
+                        ForEachParticipant([this](Player* player)
+                        {
+                            if (player->IsAlive() && player->IsWithinDistInMap(me, MasqueradeCreditRange) &&
+                                player->GetQuestStatus(QUEST_THE_GREAT_MASQUERADE) == QUEST_STATUS_INCOMPLETE)
+                                player->AreaExploredOrEventHappens(QUEST_THE_GREAT_MASQUERADE);
+                        });
+
+                        DoAction(ACTION_RESET_MASQUERADE);
+                        me->DespawnOrUnsummon(10s);
+                        break;
+                    case EVENT_COLLECT_PARTICIPANTS:
+                        // Party-accept has no script hook, so poll before the starter can leave the group.
+                        CollectParticipants();
+                        _events.ScheduleEvent(EVENT_COLLECT_PARTICIPANTS, 5s);
+                        break;
+                    case EVENT_CHECK_ONYXIA_GUARDS:
+                        CheckOnyxiaGuards();
+                        if (!_guardsDone)
+                            _events.ScheduleEvent(EVENT_CHECK_ONYXIA_GUARDS, 1s);
                         break;
                     default:
                         break;
@@ -1028,37 +1230,38 @@ public:
         ObjectGuid _marcusGUID;
         GuidSet _swGuardsSaluted;
         bool _canGreet;
+        GuidVector _onyxiaGuardGUIDs;
+        bool _guardsDone = false;
+        Optional<uint32> _bolvarEmote;
+        GuidSet _participants;
+        bool _masqueradeStarted = false;
+        bool _waitingAtKeep = false;
     };
-
-    bool OnGossipSelect(Player* player, Creature* me, uint32 /*menuId*/, uint32 gossipListId) override
-    {
-        CloseGossipMenuFor(player);
-        uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
-
-        if (action == 0)
-        {
-            me->m_Events.AddEvent(new DelayedEmoteEvent(me, EMOTE_ONESHOT_POINT), me->m_Events.CalculateTime(1000));
-            me->AI()->Talk(SAY_REGINALD_MOVE_IN_KEEP);
-            me->AI()->DoAction(ACTION_START_ESCORT);
-            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-            return true;
-        }
-        return true;
-    }
 
     bool OnQuestAccept(Player* player, Creature* me, Quest const* quest) override
     {
         if (quest->GetQuestId() == QUEST_THE_GREAT_MASQUERADE)
         {
-            me->AI()->SetGUID(player->GetGUID(), ACTION_START_MASQUERADE);
-            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
-            me->AI()->Talk(SAY_REGINALD_MASQUERADE_1);
-            me->SetWalk(true);
-
-            if (Creature* rowe = me->FindNearestCreature(NPC_SQUIRE_ROWE, 20.0f))
-                rowe->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            if (IsMasqueradeOver(player))
+            {
+                RemoveMasqueradeQuest(player);
+                WhisperMasqueradeOver(me, player);
+            }
+            else
+                me->AI()->SetGUID(player->GetGUID(), ACTION_START_MASQUERADE);
         }
         return false;
+    }
+
+    // As abandoning it from the quest log does.
+    static void RemoveMasqueradeQuest(Player* player)
+    {
+        uint16 const slot = player->FindQuestSlot(QUEST_THE_GREAT_MASQUERADE);
+        player->TakeQuestSourceItem(QUEST_THE_GREAT_MASQUERADE, false);
+        player->AbandonQuest(QUEST_THE_GREAT_MASQUERADE);
+        player->RemoveActiveQuest(QUEST_THE_GREAT_MASQUERADE);
+        if (slot < MAX_QUEST_LOG_SIZE)
+            player->SetQuestSlot(slot, 0);
     }
 
     CreatureAI* GetAI(Creature* creature) const override

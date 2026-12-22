@@ -115,6 +115,7 @@ enum TheGreatMasquerade
     SAY_JONATHAN_TO_REGINALD_4 = 8,
 
     GUID_PRESTOR = 500800,
+    GUID_BOLVAR = 500801,
     GUID_REGINALD = 86900,
     GUID_ROWE = 79862,
 
@@ -496,20 +497,17 @@ public:
             _onyxiaGuardGUIDs.clear();
             _guardsDone = true; // stops the poll, so a reset cannot restart the ending
 
-            if (Creature* bolvar = me->FindNearestCreature(NPC_BOLVAR, 20.0f))
+            // By spawn id: he can chase a guard far from Windsor. The emote is saved only once the scene has touched him (event 59).
+            Creature* bolvar = GetCreature(GUID_BOLVAR);
+            if (_bolvarEmote && bolvar && bolvar->IsAlive())
             {
                 bolvar->CombatStop(true);
 
-                // The emote is only known once the scene has touched him (event 59).
-                if (_bolvarEmote)
-                {
-                    uint32 npcFlags, unitFlags, dynamicFlags;
-                    ObjectMgr::ChooseCreatureFlags(bolvar->GetCreatureTemplate(), npcFlags, unitFlags, dynamicFlags, bolvar->GetCreatureData());
-                    bolvar->SetFaction(bolvar->GetCreatureTemplate()->faction);
-                    bolvar->ReplaceAllNpcFlags(NPCFlags(npcFlags));
-                    bolvar->SetUInt32Value(UNIT_NPC_EMOTESTATE, *_bolvarEmote);
-                }
-
+                uint32 npcFlags, unitFlags, dynamicFlags;
+                ObjectMgr::ChooseCreatureFlags(bolvar->GetCreatureTemplate(), npcFlags, unitFlags, dynamicFlags, bolvar->GetCreatureData());
+                bolvar->SetFaction(bolvar->GetCreatureTemplate()->faction);
+                bolvar->ReplaceAllNpcFlags(NPCFlags(npcFlags));
+                bolvar->SetUInt32Value(UNIT_NPC_EMOTESTATE, *_bolvarEmote);
                 bolvar->SetStandState(UNIT_STAND_STATE_STAND);
                 bolvar->SetSpeed(MOVE_WALK, 1.0f);
                 bolvar->SetWalk(true);
@@ -1292,6 +1290,14 @@ public:
                     case 72:
                         // Credit, the reset and the despawn run with or without Bolvar.
                         CollectParticipants();
+
+                        // A reset would end the presence poll and leave Onyxia in Lady Prestor's place.
+                        if (!IsAnyParticipantPresent())
+                        {
+                            AbortScene();
+                            break;
+                        }
+
                         ForEachParticipant([this](Player* player)
                         {
                             if (player->IsAlive() && player->IsWithinDistInMap(me, MasqueradeCreditRange) &&

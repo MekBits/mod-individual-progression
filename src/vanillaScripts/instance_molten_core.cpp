@@ -30,6 +30,7 @@
 #include "molten_core.h"
 
 #include "ProgressionSystem.h"
+#include "SpellHistory.h"
 
 MinionData const minionData[] =
         {

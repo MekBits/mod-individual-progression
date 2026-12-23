@@ -140,7 +140,7 @@ INSERT INTO `spawn_group` (`groupId`, `spawnType`, `spawnId`) VALUES
 (3604, 0, 79284),
 (3604, 0, 79285);
 
-DELETE FROM `linked_respawn` WHERE `guid` IN (79151, 79273, 79280, 79281, 79376, 79377);
+DELETE FROM `linked_respawn` WHERE `guid` IN (79144, 79151, 79273, 79280, 79281, 79376, 79377);
 -- the boss patrols spawn while the boss they were linked to is dead
 DELETE FROM `linked_respawn` WHERE `guid` IN (79170, 79171, 79244, 79245, 79373, 79374);
 -- 79373 and 79374 walk behind Rhahk'Zor's door, so they are linked to Sneed's Shredder like their neighbours

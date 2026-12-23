@@ -433,3 +433,12 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (792330, 8, -252.396, -579.794, 51.1481, 3.29918, 0, 0, 0, 100, 0),
 (792330, 9, -261.17, -582.182, 50.66, 3.17273, 0, 0, 0, 100, 0);
 
+-- vMaNGOS has no Defias Evoker (79360) after the foundry
+DELETE FROM `creature` WHERE `guid` = 79360;
+DELETE FROM `creature_addon` WHERE `guid` = 79360;
+DELETE FROM `linked_respawn` WHERE `guid` = 79360;
+DELETE FROM `waypoint_data` WHERE `id` = 793600;
+
+-- these Defias Squallshapers around the ship stay on their spot in vMaNGOS
+UPDATE `creature` SET `MovementType` = 1, `wander_distance` = 2 WHERE `guid` IN (79310, 79313, 79322, 79352);
+UPDATE `creature_addon` SET `path_id` = 0 WHERE `guid` IN (79310, 79313, 79322, 79352);

@@ -469,6 +469,13 @@ public:
             me->DespawnOrUnsummon(2s);
         }
 
+        // A dead Windsor gets no UpdateAI, so nothing else would reset the event.
+        void JustDied(Unit* /*killer*/) override
+        {
+            if (!_sceneOver)
+                AbortScene();
+        }
+
         // Abort only: after a finished scene she respawns on her own.
         void RestoreKatrana()
         {
@@ -542,10 +549,6 @@ public:
             }
             else if (index == ACTION_START_MASQUERADE)
             {
-                // A quest window opened before a reset can still be accepted while he lingers.
-                if (_sceneOver)
-                    return;
-
                 _participants.insert(guid);
                 if (_masqueradeStarted)
                     return;
@@ -1232,7 +1235,6 @@ public:
                             }
                         }
 
-                        _events.ScheduleEvent(EVENT_CHECK_ONYXIA_GUARDS, 500ms);
                         _events.ScheduleEvent(61, 5s);
                         _events.ScheduleEvent(66, 6s);
                         break;
@@ -1253,6 +1255,8 @@ public:
                             onyxia->CastSpell(onyxia, 20466, true);
                             onyxia->DespawnOrUnsummon(2s);
                         }
+                        // Not before she is on her way: the ending resets the events, and her exit is one of them.
+                        _events.ScheduleEvent(EVENT_CHECK_ONYXIA_GUARDS, 500ms);
                         break;
                     case 64:
                         Talk(SAY_REGINALD_MASQUERADE_OVER);

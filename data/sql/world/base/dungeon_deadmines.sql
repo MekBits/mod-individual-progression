@@ -29,6 +29,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (625, 0, 0, 0, 0, 0, 100, 0, 1000, 4000, 14000, 32000, 0, 0, 11, 7395, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0,       'Undead Dynamiter - In Combat - Cast Deadmines Dynamite'),
 (634, 0, 0, 0, 0, 0, 100, 0, 4000, 17000, 24000, 43000, 0, 0, 11, 5115, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,      'Defias Overseer - In Combat - Cast Battle Command'),
 (634, 0, 1, 0, 2, 0, 100, 1, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                       'Defias Overseer - Between 0-15% Health - Flee For Assist'),
+(634, 0, 2, 3, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,                       'Defias Overseer - On Just Summoned - Walk'),
+(634, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, -113.007, -616.805, 13.349, 0,   'Defias Overseer - On Just Summoned - Move To Gunpowder'),
+(634, 0, 4, 0, 34, 0, 100, 0, 8, 1, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,                      'Defias Overseer - On Reached Gunpowder - Random Movement'),
 --
 (639, 0, 0, 0, 1, 0, 100, 257, 1000, 1000, 0, 0, 0, 0, 11, 674, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,              'Edwin VanCleef - Out of Combat - Cast Dual Wield (No Repeat)'),
 (639, 0, 1, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,                         'Edwin VanCleef - On Aggro - Say Line 0'),
@@ -442,3 +445,13 @@ DELETE FROM `waypoint_data` WHERE `id` = 793600;
 -- these Defias Squallshapers around the ship stay on their spot in vMaNGOS
 UPDATE `creature` SET `MovementType` = 1, `wander_distance` = 2 WHERE `guid` IN (79310, 79313, 79322, 79352);
 UPDATE `creature_addon` SET `path_id` = 0 WHERE `guid` IN (79310, 79313, 79322, 79352);
+
+-- cMangos brings an Overseer when the Defias Gunpowder is taken, not before (dbscripts_on_go_template_use 17155)
+DELETE FROM `creature` WHERE `guid` = 79296;
+DELETE FROM `linked_respawn` WHERE `guid` = 79296;
+DELETE FROM `smart_scripts` WHERE `source_type` = 1 AND `entryorguid` = 17155 AND `id` = 1;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, 
+`event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, 
+`action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, 
+`target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(17155, 1, 1, 0, 70, 0, 100, 1, 2, 0, 0, 0, 0, 0, 12, 634, 6, 300000, 0, 0, 0, 8, 0, 0, 0, 0, -130.776, -605.473, 15.2352, 5.44543, 'Defias Gunpowder - On Looted - Summon Defias Overseer (No Repeat)');

@@ -639,9 +639,11 @@ class spell_thaddius_pos_neg_charge : public SpellScript
     }
 };
 
-class spell_thaddius_polarity_shift : public SpellScript
+// Registered under the core script's name, which the spell of all difficulties is bound to. A class of the same name
+// as the core's would be merged with it by the linker.
+class spell_thaddius_polarity_shift_40 : public SpellScript
 {
-    PrepareSpellScript(spell_thaddius_polarity_shift);
+    PrepareSpellScript(spell_thaddius_polarity_shift_40);
 
     bool Validate(SpellInfo const* /*spell*/) override
     {
@@ -665,7 +667,7 @@ class spell_thaddius_polarity_shift : public SpellScript
         {
             if (Creature* caster = GetCaster()->ToCreature())
             {
-                if (caster->GetEntry() == NPC_THADDIUS_40)
+                if (caster->GetEntry() == NPC_THADDIUS_40 || caster->GetEntry() == NPC_THADDIUS)
                 {
                     caster->AI()->Talk(SAY_ELECT);
                     caster->AI()->Talk(EMOTE_POLARITY_SHIFTED);
@@ -676,8 +678,8 @@ class spell_thaddius_polarity_shift : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_thaddius_polarity_shift::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-        AfterCast += SpellCastFn(spell_thaddius_polarity_shift::HandleAfterCast);
+        OnEffectHitTarget += SpellEffectFn(spell_thaddius_polarity_shift_40::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_thaddius_polarity_shift_40::HandleAfterCast);
     }
 };
 
@@ -723,6 +725,6 @@ void AddSC_boss_thaddius_40()
     new boss_thaddius_summon_40();
     new npc_tesla();
     RegisterSpellScript(spell_thaddius_pos_neg_charge);
-    RegisterSpellScript(spell_thaddius_polarity_shift);
+    RegisterSpellScriptWithArgs(spell_thaddius_polarity_shift_40, "spell_thaddius_polarity_shift");
     new at_thaddius_entrance();
 }

@@ -266,9 +266,11 @@ public:
     };
 };
 
-class spell_gluth_decimate : public SpellScript
+// Registered under the core script's name, which the spell of all difficulties is bound to. A class of the same name
+// as the core's would be merged with it by the linker.
+class spell_gluth_decimate_40 : public SpellScript
 {
-    PrepareSpellScript(spell_gluth_decimate);
+    PrepareSpellScript(spell_gluth_decimate_40);
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
@@ -291,18 +293,21 @@ class spell_gluth_decimate : public SpellScript
                 Unit::DealDamage(GetCaster(), cTarget, damage);
                 return;
             }
-            GetCaster()->CastCustomSpell(SPELL_DECIMATE_DAMAGE, SPELLVALUE_BASE_POINT0, damage, unitTarget);
+            if (GetCaster()->GetMap()->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
+                GetCaster()->CastCustomSpell(SPELL_DECIMATE_DAMAGE, SPELLVALUE_BASE_POINT0, damage, unitTarget);
+            else
+                GetCaster()->CastSpell(unitTarget, SPELL_DECIMATE_DAMAGE, true);
         }
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_gluth_decimate::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+        OnEffectHitTarget += SpellEffectFn(spell_gluth_decimate_40::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
     }
 };
 
 void AddSC_boss_gluth_40()
 {
     new boss_gluth_40();
-    RegisterSpellScript(spell_gluth_decimate);
+    RegisterSpellScriptWithArgs(spell_gluth_decimate_40, "spell_gluth_decimate");
 }

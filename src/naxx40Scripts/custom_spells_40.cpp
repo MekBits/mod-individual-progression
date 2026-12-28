@@ -3,7 +3,6 @@
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "Player.h"
-#include "SpellMgr.h"
 
 // 28785 - Locust Swarm
 // Locust Swarm: Reduce damage ~1500 to ~1000, increase radius 25yd to 30yd
@@ -45,37 +44,46 @@ class spell_anub_locust_swarm_aura_40 : public AuraScript
 
 // 28865 - Consumption
 // add Naxx10HC damage
-// Registered under the core script's name, which the spell of all difficulties is bound to. A class of the same name
-// as the core's would be merged with it by the linker.
-class spell_gen_consumption_40 : public SpellScript
+class spell_gen_consumption : public SpellScript
 {
-    PrepareSpellScript(spell_gen_consumption_40);
+    PrepareSpellScript(spell_gen_consumption);
 
     void CalculateDamage(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        Map* map = caster->GetMap();
-        if (map->GetId() == 533 && map->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
+        Map* map = GetCaster()->GetMap();
+        if (!map)
         {
-            SetEffectValue(urand(3960, 4840));
             return;
         }
-
-        // Everywhere else, as in the core's spell_generic.cpp
-        if (!caster->IsCreature())
-            return;
-
-        if (SpellInfo const* createdBySpell = sSpellMgr->GetSpellInfo(caster->GetUInt32Value(UNIT_CREATED_BY_SPELL)))
-            if (int32 damage = createdBySpell->Effects[EFFECT_1].CalcValue())
-                SetEffectValue(damage);
+        int32 value = 0;
+        if (map->GetDifficulty() == RAID_DIFFICULTY_25MAN_NORMAL) // NAXX25 N
+        {
+            value = urand(4500, 4700);
+        }
+        else if (map->GetId() == 533) // NAXX10 N
+        {
+            if (map->GetDifficulty() == RAID_DIFFICULTY_10MAN_NORMAL)
+            {
+                value = urand(3000, 3200);
+            }
+            else
+            {
+                value = urand(3960, 4840); // NAXX40
+            }
+        }
+        else if (map->GetId() == 532) // Karazhan
+        {
+            value = urand(1110, 1310);
+        }
+        if (value)
+        {
+            SetEffectValue(value);
+        }
     }
 
     void Register() override
     {
-        OnEffectLaunchTarget += SpellEffectFn(spell_gen_consumption_40::CalculateDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectLaunchTarget += SpellEffectFn(spell_gen_consumption::CalculateDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
@@ -540,7 +548,7 @@ class isAllowedToCastSpell : public SpellScript
 void AddSC_custom_spells_40()
 {
     RegisterSpellScript(spell_anub_locust_swarm_aura_40);
-    RegisterSpellScriptWithArgs(spell_gen_consumption_40, "spell_gen_consumption");
+    RegisterSpellScript(spell_gen_consumption);
     RegisterSpellScript(spell_grobbulus_poison_cloud_poison_damage_40);
     RegisterSpellScript(spell_heigan_plague_cloud_aura_40);
     RegisterSpellScript(spell_heigan_eruption_40);

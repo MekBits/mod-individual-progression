@@ -301,9 +301,11 @@ public:
     };
 };
 
-class spell_four_horsemen_mark_aura : public AuraScript
+// Registered under the core script's name, which the marks of all difficulties are bound to. A class of the same name
+// as the core's would be merged with it by the linker.
+class spell_four_horsemen_mark_aura_40 : public AuraScript
 {
-    PrepareAuraScript(spell_four_horsemen_mark_aura);
+    PrepareAuraScript(spell_four_horsemen_mark_aura_40);
 
     void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
@@ -314,7 +316,23 @@ class spell_four_horsemen_mark_aura : public AuraScript
 
             int32 damage;
 
-            if (sIndividualProgression->doableNaxx40Bosses_4H)
+            if (caster->GetMap()->GetDifficulty() != RAID_DIFFICULTY_10MAN_HEROIC)
+            {
+                // WotLK 10 and 25, as in the core's boss_four_horsemen.cpp
+                switch (GetStackAmount())
+                {
+                    case 1: damage =     0; break;
+                    case 2: damage =   500; break;
+                    case 3: damage =  1500; break;
+                    case 4: damage =  4000; break;
+                    case 5: damage = 12500; break;
+                    case 6: damage = 20000; break;
+                    default:
+                        damage = 20000 + 1000 * (GetStackAmount() - 7);
+                        break;
+                }
+            }
+            else if (sIndividualProgression->doableNaxx40Bosses_4H)
             {
                 switch (GetStackAmount())
                 {
@@ -350,12 +368,12 @@ class spell_four_horsemen_mark_aura : public AuraScript
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_four_horsemen_mark_aura::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectApply += AuraEffectApplyFn(spell_four_horsemen_mark_aura_40::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
     }
 };
 
 void AddSC_boss_four_horsemen_40()
 {
     new boss_four_horsemen_40();
-    RegisterSpellScript(spell_four_horsemen_mark_aura);
+    RegisterSpellScriptWithArgs(spell_four_horsemen_mark_aura_40, "spell_four_horsemen_mark_aura");
 }

@@ -9,7 +9,6 @@
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include <array>
-#include <vector>
 
 enum AVTurnInQuests : uint32
 {
@@ -149,16 +148,14 @@ uint8 constexpr AV_DEFENDER_TIER_CHAMPION = 3;
 // Roaming guards are skipped in UpgradeDefenders().
 // The graveyard chains use copies (entry + 100000, av.sql) of the core's upgraded defenders: the core spawns 13326/13328
 // and up as invisible markers, and the defenders' NEAR_UNIT rows would match a defender carrying the marker's entry.
-std::array<AVDefenderChain, 3> constexpr AV_ALLIANCE_DEFENDER_CHAINS = { {
+std::array<AVDefenderChain, 2> constexpr AV_ALLIANCE_DEFENDER_CHAINS = { {
     { { 112050, 113326, 113331, 113422 }, true  }, // graveyard defenders
-    { { 12048, 13327, 13336, 13427 }, true  }, // Sentinel
     { { 12127, 13324, 13333, 13424 }, true  }, // Guardsman
 } };
 
-std::array<AVDefenderChain, 3> constexpr AV_HORDE_DEFENDER_CHAINS = { {
+std::array<AVDefenderChain, 2> constexpr AV_HORDE_DEFENDER_CHAINS = { {
     { { 112053, 113328, 113332, 113421 }, true  }, // graveyard guardians
     { { 12051, 13329, 13334, 13425 }, true  }, // Legionnaire
-    { { 12052, 13330, 13337, 13428 }, true  }, // Warrior
 } };
 
 constexpr char const* AV_TIER_NAMES[4] = { "Regular", "Seasoned", "Veteran", "Champion" };
@@ -204,10 +201,6 @@ struct AVQuestState
     std::array<bool, 2> HidesCompleted = { false, false };
 
     std::array<uint8, 2> defenderTier = { AV_DEFENDER_TIER_NONE, AV_DEFENDER_TIER_NONE };
-
-    // Core static guards (no spawn id) that were dead at an upgrade. Creature::Respawn() only applies the original
-    // entry to DB spawns, so these are upgraded from OnBattlegroundUpdate once they are alive again.
-    std::array<std::vector<ObjectGuid>, 2> deadStaticDefenders;
 
     std::array<uint32, 2> bossPoints = { 0, 0 };
     std::array<uint32, 2> scrapTurnIns = { 0, 0 };

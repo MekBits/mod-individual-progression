@@ -12,7 +12,6 @@
 #include "Player.h"
 #include "ScriptedGossip.h"
 #include "ScriptMgr.h"
-#include <algorithm>
 #include <unordered_map>
 
 namespace
@@ -66,9 +65,9 @@ namespace
 
     // Dead defenders only get their original entry moved up, which Creature::Respawn() applies to a DB spawn in
     // compatibility mode. Otherwise (Respawn.ForceCompatibilityMode = 0, the default) a DB spawn is recreated from its
-    // spawn data and ApplyTeamTier() upgrades it in OnCreatureAddWorld; static guards respawn in place and are caught
-    // up from OnBattlegroundUpdate. Returns true when the defender is a lower tier of one of the chains.
-    bool UpgradeDefender(Creature* defender, std::array<AVDefenderChain, 3> const& chains, uint8 newTier)
+    // spawn data and ApplyTeamTier() upgrades it in OnCreatureAddWorld. Returns true when the defender is a lower tier
+    // of one of the chains.
+    bool UpgradeDefender(Creature* defender, std::array<AVDefenderChain, 2> const& chains, uint8 newTier)
     {
         // Roaming units keep their tier.
         if (defender->GetFormation() || defender->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE)
@@ -105,27 +104,14 @@ namespace
         return false;
     }
 
-    // Upgrade every defender of `team` to `newTier`: the DB spawns and the core's static guards (BattlegroundAV's
-    // static table; with core-av-overhaul.patch the stationary Frostwolf Legionnaires). Summons are not affected.
-    void UpgradeDefenders(Battleground* bg, AVQuestState& state, TeamId team, uint8 newTier)
+    // Upgrade every defender of `team` to `newTier`. They are all DB spawns; summons are not affected.
+    void UpgradeDefenders(Battleground* bg, TeamId team, uint8 newTier)
     {
         auto const& chains = team == TEAM_ALLIANCE ? AV_ALLIANCE_DEFENDER_CHAINS : AV_HORDE_DEFENDER_CHAINS;
-        Map* map = bg->GetBgMap();
 
-        for (auto const& pair : map->GetCreatureBySpawnIdStore())
+        for (auto const& pair : bg->GetBgMap()->GetCreatureBySpawnIdStore())
             if (Creature* defender = pair.second)
                 UpgradeDefender(defender, chains, newTier);
-
-        std::vector<ObjectGuid>& deadStatics = state.deadStaticDefenders[team];
-        for (ObjectGuid const& guid : bg->BgCreatures)
-        {
-            Creature* defender = map->GetCreature(guid);
-            if (!defender || !UpgradeDefender(defender, chains, newTier) || defender->IsAlive())
-                continue;
-
-            if (std::find(deadStatics.begin(), deadStatics.end(), guid) == deadStatics.end())
-                deadStatics.push_back(guid);
-        }
     }
 
     // A defender that has just (re)spawned takes its team's current tier, at the new tier's full health.
@@ -597,7 +583,7 @@ public:
             if (state && UpgradeReady(*state, team))
             {
                 ++state->defenderTier[team];
-                UpgradeDefenders(player->GetBattleground(), *state, team, state->defenderTier[team]);
+                UpgradeDefenders(player->GetBattleground(), team, state->defenderTier[team]);
                 creature->SetNpcFlag(UNIT_NPC_FLAG_QUESTGIVER); // resume turn-ins
             }
             if (state)
@@ -647,29 +633,6 @@ public:
     {
         if (bg)
             avState.erase(bg->GetInstanceID());
-    }
-
-    // Static guards that were dead at an upgrade take their team's tier once they are back.
-    void OnBattlegroundUpdate(Battleground* bg, uint32 /*diff*/) override
-    {
-        AVQuestState* state = FindAVState(bg);
-        if (!state)
-            return;
-
-        for (std::vector<ObjectGuid>& deadStatics : state->deadStaticDefenders)
-        {
-            std::erase_if(deadStatics, [&](ObjectGuid const& guid)
-            {
-                Creature* defender = bg->GetBgMap()->GetCreature(guid);
-                if (!defender)
-                    return true; // despawned by the core
-                if (!defender->IsAlive())
-                    return false;
-
-                ApplyTeamTier(defender, *state);
-                return true;
-            });
-        }
     }
 };
 

@@ -216,11 +216,27 @@ void IndividualProgression::CapProfessionAchievements(Player* player)
     ObjectGuid::LowType const guid = player->GetGUID().GetCounter();
     for (auto const& [achievementId, rank] : professionRankAchievements)
     {
-        if (rank <= cap || !player->HasAchieved(achievementId))
+        if (rank <= cap)
             continue;
 
-        if (AchievementCriteriaEntryList const* criteria = sAchievementMgr->GetAchievementCriteriaByAchievement(achievementId))
+        // Salty (1516) and Chef (1563, 1784) come with the achievement. The title is looked at without it too:
+        // it is saved after the achievement's row is deleted, so a crash in between leaves only the title.
+        if (AchievementReward const* reward = sAchievementMgr->GetAchievementReward(sAchievementStore.LookupEntry(achievementId)))
+            for (uint32 titleId : reward->titleId)
+                if (CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(titleId))
+                    if (player->HasTitle(title))
+                        player->SetTitle(title, true);
+
+        if (!player->HasAchieved(achievementId))
+            continue;
+
+        // Its own criteria, and those of the metas that count it as a part.
+        for (AchievementCriteriaEntryList const* criteria : { sAchievementMgr->GetAchievementCriteriaByAchievement(achievementId),
+            sAchievementMgr->GetSpecialAchievementCriteriaByType(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ACHIEVEMENT, achievementId) })
         {
+            if (!criteria)
+                continue;
+
             for (AchievementCriteriaEntry const* criterion : *criteria)
             {
                 achievementMgr->RemoveCriteriaProgress(criterion);
@@ -231,13 +247,6 @@ void IndividualProgression::CapProfessionAchievements(Player* player)
         const_cast<CompletedAchievementMap&>(achievementMgr->GetCompletedAchievements()).erase(achievementId);
         RemovePlayerAchievement(guid, achievementId);
 
-        // Salty (1516) and Chef (1563, 1784) come with the achievement.
-        if (AchievementReward const* reward = sAchievementMgr->GetAchievementReward(sAchievementStore.LookupEntry(achievementId)))
-            for (uint32 titleId : reward->titleId)
-                if (CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(titleId))
-                    if (player->HasTitle(title))
-                        player->SetTitle(title, true);
-
         WorldPacket data(SMSG_ACHIEVEMENT_DELETED, 4);
         data << uint32(achievementId);
         player->SendDirectMessage(&data);
@@ -245,6 +254,10 @@ void IndividualProgression::CapProfessionAchievements(Player* player)
         LOG_INFO("module", "IndividualProgression: {} ({}) lost achievement {}, it needs profession rank {} and their tier stops at {}",
             player->GetName(), guid, achievementId, rank, cap);
     }
+
+    // A meta counts a part only when the part is earned, so the parts the character kept are counted again, or
+    // the meta could never be earned at a later tier. Every login, as a crash can lose the count before it is saved.
+    player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ACHIEVEMENT);
 }
 
 void IndividualProgression::checkHunterPetSpells(Player* player)

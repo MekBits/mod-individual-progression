@@ -2086,9 +2086,10 @@ private:
         }
         WorldDatabase.DirectCommitTransaction(trans);
 
-        // As in ApplyDatabaseFeature: a failed transaction is only logged
-        QueryResult result = WorldDatabase.Query("SELECT COUNT(*) FROM `spawn_group_template` WHERE (`groupId` = 3001 AND `groupFlags` = {}) OR (`groupId` = 3002 AND `groupFlags` = {})",
-            era ? active : inactive, era ? inactive : active);
+        // A failed transaction is only logged. The drops are checked too, because the flags can be right from the last start.
+        QueryResult result = WorldDatabase.Query("SELECT COUNT(*) FROM `spawn_group_template` WHERE ((`groupId` = 3001 AND `groupFlags` = {}) OR (`groupId` = 3002 AND `groupFlags` = {})) "
+            "AND (SELECT COUNT(*) FROM `player_loot_template` p JOIN `ipp_av_era_player_loot` e USING (`Entry`, `Item`)) = {}",
+            era ? active : inactive, era ? inactive : active, era ? "(SELECT COUNT(*) FROM `ipp_av_era_player_loot`)" : "0");
         if (!result || (*result)[0].Get<uint64>() != 2)
         {
             LOG_ERROR("module", "IndividualProgression: writing the Alterac Valley data failed, see the SQL errors above");

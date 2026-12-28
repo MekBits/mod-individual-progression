@@ -178,7 +178,7 @@ static void SendWarEffortText(Player* player, std::string const& text)
 class npc_ipp_we_commander_gossip : public AllCreatureScript
 {
 public:
-    npc_ipp_we_commander_gossip() : AllCreatureScript("npc_ipp_we_commander_gossip") { }
+    npc_ipp_we_commander_gossip() : AllCreatureScript("npc_ipp_we_commander_gossip", { ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_HELLO }) { }
 
     // The commander's own window with its quests, and the report as the greeting.
     bool CanCreatureGossipHello(Player* player, Creature* creature) override

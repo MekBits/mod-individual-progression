@@ -519,7 +519,7 @@ public:
 class ip_av_quests_gossip : public AllCreatureScript
 {
 public:
-    ip_av_quests_gossip() : AllCreatureScript("ip_av_quests_gossip") {}
+    ip_av_quests_gossip() : AllCreatureScript("ip_av_quests_gossip", { ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_HELLO, ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_SELECT }) {}
 
     bool CanCreatureGossipHello(Player* player, Creature* creature) override
     {
@@ -678,7 +678,7 @@ public:
 class ip_av_quests_defenders : public AllCreatureScript
 {
 public:
-    ip_av_quests_defenders() : AllCreatureScript("ip_av_quests_defenders") {}
+    ip_av_quests_defenders() : AllCreatureScript("ip_av_quests_defenders", { ALLCREATUREHOOK_ON_CREATURE_ADD_WORLD }) {}
 
     void OnCreatureAddWorld(Creature* creature) override
     {

@@ -31,6 +31,7 @@ Please see [How to Install](https://github.com/ZhengPeiRu21/mod-individual-progr
 
 - A few edits to the core are required
 - Read: required/instructions.txt
+- Alterac Valley: `BattlegroundAV` must not spawn 12051, 14284 and 14285. `av_creatures.sql` has these guards, so remove their rows from the file in the archive
 
 ## Please Note!
 For item changes to take effect, please ensure *DBC.EnforceItemAttributes is set to 0*! This will allow the module to override item stats with their correct Vanilla/TBC values.

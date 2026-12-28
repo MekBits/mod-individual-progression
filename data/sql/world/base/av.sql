@@ -1597,7 +1597,7 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 DROP TABLE IF EXISTS `ipp_av_era_conditions`;
 CREATE TABLE `ipp_av_era_conditions` LIKE `conditions`;
 INSERT INTO `ipp_av_era_conditions` SELECT * FROM `conditions` WHERE
-(`SourceTypeOrReferenceId` = 19 AND `SourceEntry` IN (7181, 7202, 7381, 7382, 8271, 8272, 7161, 7162, 7163, 7164, 7165, 7166, 7401, 7402, 7421, 7422, 7423, 7424, 7425, 7426, 7427, 7428))
+(`SourceTypeOrReferenceId` = 19 AND `SourceEntry` IN (7181, 7202, 7381, 7382, 8271, 8272, 7401, 7402, 7421, 7422, 7423, 7424, 7425, 7426, 7427, 7428))
 OR (`SourceTypeOrReferenceId` = 28 AND `SourceGroup` IN (0, 1) AND `SourceEntry` IN (18142, 18143, 18144, 18145, 18146, 18147, 18206, 18207));
 
 DROP TABLE IF EXISTS `ipp_av_era_player_loot`;

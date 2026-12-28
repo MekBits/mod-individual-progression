@@ -2049,8 +2049,11 @@ private:
         feature.noun = "Alterac Valley";
         AddColumns(feature.columns, { "spawn_group_template" }, { "groupId", "groupFlags" });
         AddColumns(feature.columns, { "conditions", "ipp_av_era_conditions" }, { "SourceTypeOrReferenceId", "SourceGroup", "SourceEntry", "SourceId", "ElseGroup",
-            "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1", "ConditionValue2", "ConditionValue3" });
-        AddColumns(feature.columns, { "player_loot_template", "ipp_av_era_player_loot" }, { "Entry", "Item" });
+            "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1", "ConditionValue2", "ConditionValue3", "NegativeCondition", "ErrorType",
+            "ErrorTextId", "ScriptName", "Comment" });
+        AddColumns(feature.columns, { "player_loot_template", "ipp_av_era_player_loot" }, { "Entry", "Item", "Reference", "Chance", "QuestRequired",
+            "LootMode", "GroupId", "MinCount", "MaxCount", "Comment" });
+        AddColumns(feature.columns, { "disables" }, { "sourceType", "entry", "comment" });
         if (MissingColumns(feature, feature.columns))
             return;
 
@@ -2060,14 +2063,19 @@ private:
         // Korrak's quests, which AzerothCore disables, and the racial trophies
         std::string const quests = "7181, 7202, 7381, 7382, 7361, 7362, 7363, 7364, 7365, 7366, 7401, 7402, 7421, 7422, 7423, 7424, 7425, 7426, 7427, 7428";
 
+        // Named, because the copies keep their columns when an AzerothCore update adds one
+        std::string const conditionColumns = "`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, "
+            "`ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`";
+        std::string const lootColumns = "`Entry`, `Item`, `Reference`, `Chance`, `QuestRequired`, `LootMode`, `GroupId`, `MinCount`, `MaxCount`, `Comment`";
+
         auto trans = WorldDatabase.BeginTransaction();
         trans->Append("UPDATE `spawn_group_template` SET `groupFlags` = {} WHERE `groupId` = 3001", era ? active : inactive);
         trans->Append("UPDATE `spawn_group_template` SET `groupFlags` = {} WHERE `groupId` = 3002", era ? inactive : active);
         if (era)
         {
             trans->Append("DELETE FROM `disables` WHERE `sourceType` = 1 AND `entry` IN ({})", quests);
-            trans->Append("REPLACE INTO `conditions` SELECT * FROM `ipp_av_era_conditions`");
-            trans->Append("REPLACE INTO `player_loot_template` SELECT * FROM `ipp_av_era_player_loot`");
+            trans->Append("REPLACE INTO `conditions` ({0}) SELECT {0} FROM `ipp_av_era_conditions`", conditionColumns);
+            trans->Append("REPLACE INTO `player_loot_template` ({0}) SELECT {0} FROM `ipp_av_era_player_loot`", lootColumns);
         }
         else
         {
@@ -2077,6 +2085,15 @@ private:
             trans->Append("DELETE p FROM `player_loot_template` p JOIN `ipp_av_era_player_loot` e USING (`Entry`, `Item`)");
         }
         WorldDatabase.DirectCommitTransaction(trans);
+
+        // As in ApplyDatabaseFeature: a failed transaction is only logged
+        QueryResult result = WorldDatabase.Query("SELECT COUNT(*) FROM `spawn_group_template` WHERE (`groupId` = 3001 AND `groupFlags` = {}) OR (`groupId` = 3002 AND `groupFlags` = {})",
+            era ? active : inactive, era ? inactive : active);
+        if (!result || (*result)[0].Get<uint64>() != 2)
+        {
+            LOG_ERROR("module", "IndividualProgression: writing the Alterac Valley data failed, see the SQL errors above");
+            return;
+        }
 
         LOG_INFO("module", "IndividualProgression: Alterac Valley 51-60 set to patch {}", era ? "1.12" : "3.3.5");
     }

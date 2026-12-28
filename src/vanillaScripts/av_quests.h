@@ -6,7 +6,6 @@
 #ifndef MOD_IP_AV_QUESTS_H
 #define MOD_IP_AV_QUESTS_H
 
-#include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include <array>
 

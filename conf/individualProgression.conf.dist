@@ -336,7 +336,9 @@ IndividualProgression.QuestMoneyAtLevelCap = 1
 #                     and its skill is kept up to the cap. Achievements that need a rank above the cap are
 #                     taken back at login as well, also from a character that never had the rank; with
 #                     mod-account-achievements, put them in Account.Achievements.Excluded or they come back.
-#                     Skill above the cap, those achievements and the titles Salty and Chef are lost for good.
+#                     The loss is permanent: a later tier, or turning this option off, does not give back skill
+#                     above the cap, those achievements or their titles (Salty and Chef). They have to be earned
+#                     again at a tier that allows the rank.
 #                     Applies to players and bots alike. Accounts of GM level 2 or higher, with their altbots,
 #                     and excluded accounts have no cap; a changed GM level counts after .reload config.
 #

@@ -276,7 +276,7 @@ IndividualProgression.DisableRDF = 0
 #        Description: Which patch the 51-60 bracket follows. Read when the server starts. 61-80 always have the guards of 3.3.5.
 #                     Battle quests (scraps, elementals, air strikes, cavalry), mines, graveyard defenders and gathering nodes do not depend on it.
 #        Default:     1 - patch 1.12: its guards and patrols, its caves, Commanders, Lieutenants, Mine Layers, Explosives Experts,
-#                         Winterax trolls, and before patch 1.10 Korrak and the racial trophies
+#                         Draka, Duros, Zinfizzlex, Winterax trolls, and before patch 1.10 Korrak and the racial trophies
 #                     0 - patch 3.3.5: the guards and caves of 61-80, and none of the others
 #
 #        Description: Number of Armor Scraps quest TURN-INS (20 scraps each) a team needs before its graveyard defenders upgrade to the next tier.

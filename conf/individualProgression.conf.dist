@@ -585,6 +585,29 @@ IndividualProgression.VanillaPvpEarnTitlesAfterVanilla = 0
 #
 IndividualProgression.VanillaPvpKeepAllEarnedTitles = 0
 
+# IndividualProgression.VanillaPvpKeepRankOnRaise
+#
+#        Description: A character keeps a PvP rank it has already been granted when VanillaPvpKillRequirement is raised above its kills:
+#                     the title, the ranked items and the PvP rank itself. New ranks need the new kill counts.
+#                     When disabled, raising the requirements takes ranks away, though VanillaPvpTitleFromAchievement still
+#                     gives the title of a rank whose achievement the character has.
+#
+#        Default:     1 - Enabled (this fork; Grimfeather's version behaves as 0)
+#                     0 - Disabled
+#
+IndividualProgression.VanillaPvpKeepRankOnRaise = 1
+
+# IndividualProgression.VanillaPvpTitleFromAchievement
+#
+#        Description: A character shows the title of the highest PvP rank whose achievement it has, if that is above its own rank.
+#                     With a module that shares achievements across the account, alts get the best rank title of their faction.
+#                     Only the title is shared: ranked items and the PvP rank itself still follow the character's own rank.
+#
+#        Default:     1 - Enabled (this fork; Grimfeather's version behaves as 0)
+#                     0 - Disabled
+#
+IndividualProgression.VanillaPvpTitleFromAchievement = 1
+
 # IndividualProgression.BotAccountsEarnPvPTitles
 #
 #        Description: Enable / Disable bot accounts earning pvp titles.

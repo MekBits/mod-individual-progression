@@ -905,6 +905,30 @@ public:
         sIndividualProgression->CheckAdjustments(player);
     }
 
+    // The account's rank achievements can be copied onto a character at login, after the login map change has run.
+    void OnPlayerAchievementComplete(Player* player, AchievementEntry const* achievement) override
+    {
+        if (!sIndividualProgression->enabled || !sIndividualProgression->VanillaPvpTitleFromAchievement || !player || !player->IsInWorld())
+            return;
+
+        if (sIndividualProgression->isBotAccount(player) && !sIndividualProgression->BotAccountsEarnPvPTitles)
+            return;
+
+        TeamId teamId = player->GetTeamId(true);
+        if (teamId != TEAM_ALLIANCE && teamId != TEAM_HORDE)
+            return;
+
+        for (IppPvPAchievementData const& rankData : AchievementData)
+        {
+            if (rankData.AchievementId[teamId] != achievement->ID)
+                continue;
+
+            sIndividualProgression->ShowVanillaPvpTitle(player);
+            sIndividualProgression->CleanUpVanillaPvpTitles(player);
+            return;
+        }
+    }
+
     void OnPlayerUpdateZone(Player* player, uint32 /*newZone*/, uint32 newArea) override
     {
         if (!sIndividualProgression->enabled || !player || !player->IsInWorld() || !newArea)

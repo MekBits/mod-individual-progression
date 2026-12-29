@@ -1370,6 +1370,7 @@ private:
         sIndividualProgression->broodCarapaceFragments = sConfigMgr->GetOption<uint32>("IndividualProgression.AQ.BroodCarapaceFragments", 200);
         sIndividualProgression->AllowVanillaRaidAccess = sConfigMgr->GetOption<bool>("IndividualProgression.AllowVanillaRaidAccess", true);
         sIndividualProgression->AutoAttune = sConfigMgr->GetOption<bool>("IndividualProgression.AutoAttune", false);
+        sIndividualProgression->AVParity = sConfigMgr->GetOption<bool>("IndividualProgression.AV.Parity", true);
     }
 
     static void LoadXpValues()
@@ -2040,6 +2041,64 @@ private:
         return feature;
     }
 
+    // Bracket 51-60 of Alterac Valley. av_creatures.sql and av_yeti_caves.sql put the spawns that depend on the key in two
+    // spawn groups; av.sql keeps copies of the conditions and drops of the quests from before patch 1.10.
+    static void ApplyAlteracValleySettings()
+    {
+        DatabaseFeature feature;
+        feature.noun = "Alterac Valley";
+        AddColumns(feature.columns, { "spawn_group_template" }, { "groupId", "groupFlags" });
+        AddColumns(feature.columns, { "conditions", "ipp_av_era_conditions" }, { "SourceTypeOrReferenceId", "SourceGroup", "SourceEntry", "SourceId", "ElseGroup",
+            "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1", "ConditionValue2", "ConditionValue3", "NegativeCondition", "ErrorType",
+            "ErrorTextId", "ScriptName", "Comment" });
+        AddColumns(feature.columns, { "player_loot_template", "ipp_av_era_player_loot" }, { "Entry", "Item", "Reference", "Chance", "QuestRequired",
+            "LootMode", "GroupId", "MinCount", "MaxCount", "Comment" });
+        AddColumns(feature.columns, { "disables" }, { "sourceType", "entry", "comment" });
+        if (MissingColumns(feature, feature.columns))
+            return;
+
+        bool const era = sIndividualProgression->AlteracValleyEraActive();
+        uint32 const active = 0;
+        uint32 const inactive = SPAWNGROUP_FLAG_MANUAL_SPAWN;
+        // Korrak's quests, which AzerothCore disables, and the racial trophies
+        std::string const quests = "7181, 7202, 7381, 7382, 7361, 7362, 7363, 7364, 7365, 7366, 7401, 7402, 7421, 7422, 7423, 7424, 7425, 7426, 7427, 7428";
+
+        // Named, because the copies keep their columns when an AzerothCore update adds one
+        std::string const conditionColumns = "`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, "
+            "`ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`";
+        std::string const lootColumns = "`Entry`, `Item`, `Reference`, `Chance`, `QuestRequired`, `LootMode`, `GroupId`, `MinCount`, `MaxCount`, `Comment`";
+
+        auto trans = WorldDatabase.BeginTransaction();
+        trans->Append("UPDATE `spawn_group_template` SET `groupFlags` = {} WHERE `groupId` = 3001", era ? active : inactive);
+        trans->Append("UPDATE `spawn_group_template` SET `groupFlags` = {} WHERE `groupId` = 3002", era ? inactive : active);
+        if (era)
+        {
+            trans->Append("DELETE FROM `disables` WHERE `sourceType` = 1 AND `entry` IN ({})", quests);
+            trans->Append("REPLACE INTO `conditions` ({0}) SELECT {0} FROM `ipp_av_era_conditions`", conditionColumns);
+            trans->Append("REPLACE INTO `player_loot_template` ({0}) SELECT {0} FROM `ipp_av_era_player_loot`", lootColumns);
+        }
+        else
+        {
+            trans->Append("REPLACE INTO `disables` (`sourceType`, `entry`, `comment`) SELECT 1, `ID`, 'Deprecated quest' FROM `quest_template` WHERE `ID` IN ({})", quests);
+            trans->Append("DELETE c FROM `conditions` c JOIN `ipp_av_era_conditions` e USING (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, "
+                "`ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`)");
+            trans->Append("DELETE p FROM `player_loot_template` p JOIN `ipp_av_era_player_loot` e USING (`Entry`, `Item`)");
+        }
+        WorldDatabase.DirectCommitTransaction(trans);
+
+        // A failed transaction is only logged. The drops are checked too, because the flags can be right from the last start.
+        QueryResult result = WorldDatabase.Query("SELECT COUNT(*) FROM `spawn_group_template` WHERE ((`groupId` = 3001 AND `groupFlags` = {}) OR (`groupId` = 3002 AND `groupFlags` = {})) "
+            "AND (SELECT COUNT(*) FROM `player_loot_template` p JOIN `ipp_av_era_player_loot` e USING (`Entry`, `Item`)) = {}",
+            era ? active : inactive, era ? inactive : active, era ? "(SELECT COUNT(*) FROM `ipp_av_era_player_loot`)" : "0");
+        if (!result || (*result)[0].Get<uint64>() != 2)
+        {
+            LOG_ERROR("module", "IndividualProgression: writing the Alterac Valley data failed, see the SQL errors above");
+            return;
+        }
+
+        LOG_INFO("module", "IndividualProgression: Alterac Valley 51-60 set to patch {}", era ? "1.12" : "3.3.5");
+    }
+
 public:
     IndividualPlayerProgression_WorldScript() : WorldScript("IndividualProgression_WorldScript") { }
 
@@ -2061,6 +2120,8 @@ public:
 
             static DatabaseFeature const professions = BuildProfessionFeature();
             ApplyDatabaseFeature(professions, sIndividualProgression->ProfessionsActive());
+
+            ApplyAlteracValleySettings();
         }
 
         if (sIndividualProgression->simpleConfigOverride)

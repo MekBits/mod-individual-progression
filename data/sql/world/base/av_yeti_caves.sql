@@ -431,3 +431,19 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (@CGUID+294, 11675, 30, 0, 0, 12, 1, 0, 313.528, -319.041, -27.2373, 0.554098, 300, 2, 0, 5948, 3387, 1, 0, 0, 0, '', NULL, 0, NULL),
 (@CGUID+295, 11675, 30, 0, 0, 12, 1, 0, 435.441, -39.9289, -0.169651, 0.549454, 300, 2, 0, 6117, 3466, 1, 0, 0, 0, '', NULL, 0, NULL),
 (@CGUID+296, 11675, 30, 0, 0, 12, 1, 0, 315.115, -317.62, -29.1123, 0.90111, 300, 2, 0, 6117, 3466, 1, 0, 0, 0, '', NULL, 0, NULL);
+
+/* 51-60 with IndividualProgression.AV.Parity = 0: the TBC/WotLK spawns. The groups are in av_creatures.sql. */
+DELETE FROM `creature` WHERE `map` = 30 AND `guid` BETWEEN @CGUID+301 AND @CGUID+400;
+INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, 
+`wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`)
+SELECT `guid`+200, `id`, `map`, `zoneId`, `areaId`, 1, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, 
+`wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`
+FROM `creature` WHERE `map` = 30 AND `guid` BETWEEN @CGUID+101 AND @CGUID+200;
+
+DELETE FROM `creature_addon` WHERE `guid` BETWEEN @CGUID+301 AND @CGUID+400;
+INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`)
+SELECT `guid`+200, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras` FROM `creature_addon` WHERE `guid` BETWEEN @CGUID+101 AND @CGUID+200;
+
+DELETE FROM `spawn_group` WHERE `spawnType` = 0 AND `spawnId` BETWEEN @CGUID+1 AND @CGUID+400;
+INSERT INTO `spawn_group` (`groupId`, `spawnType`, `spawnId`)
+SELECT IF(`guid` <= @CGUID+100, 3001, 3002), 0, `guid` FROM `creature` WHERE `map` = 30 AND (`guid` BETWEEN @CGUID+1 AND @CGUID+100 OR `guid` BETWEEN @CGUID+301 AND @CGUID+400);

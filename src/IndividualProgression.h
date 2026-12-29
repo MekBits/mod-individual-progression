@@ -273,12 +273,6 @@ enum RandomDungeonIds : uint16
     RDF_WRATH_OF_THE_LICH_KING_HEROIC = 262
 };
 
-struct IppPvPTitles
-{
-    uint32 RequiredKills;
-    uint32 TitleId;
-};
-
 struct IppPvPTitleData
 {
     uint32 TitleId[2];

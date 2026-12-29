@@ -599,7 +599,8 @@ IndividualProgression.VanillaPvpKeepRankOnRaise = 1
 
 # IndividualProgression.VanillaPvpTitleFromAchievement
 #
-#        Description: A character shows the title of the highest PvP rank whose achievement it has, if that is above its own rank.
+#        Description: A character can use the title of the highest PvP rank whose achievement it has, if that is above its own rank.
+#                     It is only selected for a character already displaying a PvP rank title, or a bot.
 #                     With a module that shares achievements across the account, alts get the best rank title of their faction.
 #                     Only the title is shared: ranked items and the PvP rank itself still follow the character's own rank.
 #

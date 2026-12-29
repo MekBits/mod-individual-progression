@@ -1297,7 +1297,7 @@ void IndividualProgression::AwardEarnedVanillaPvpTitles(Player* player)
     ShowVanillaPvpTitle(player);
 }
 
-// Gives the title the character is to show. CleanUpVanillaPvpTitles takes the others, so it has to run after this.
+// Makes the title rank's title available. CleanUpVanillaPvpTitles takes the others, so it has to run after this.
 void IndividualProgression::ShowVanillaPvpTitle(Player* player)
 {
     if (!player || !player->IsInWorld())

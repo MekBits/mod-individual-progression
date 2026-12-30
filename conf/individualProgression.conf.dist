@@ -273,6 +273,12 @@ IndividualProgression.DisableRDF = 0
 
 # IndividualProgression.AlteracValley
 #
+#        Description: Which patch the 51-60 bracket follows. Read when the server starts. 61-80 always have the guards of 3.3.5.
+#                     Battle quests (scraps, elementals, air strikes, cavalry), mines, graveyard defenders and gathering nodes do not depend on it.
+#        Default:     1 - patch 1.12: its guards and patrols, its caves, Commanders, Lieutenants, Mine Layers, Explosives Experts,
+#                         Draka, Duros, Zinfizzlex, Winterax trolls, and before patch 1.10 Korrak and the racial trophies
+#                     0 - patch 3.3.5: the guards and caves of 61-80, and none of the others
+#
 #        Description: Number of Armor Scraps quest TURN-INS (20 scraps each) a team needs before its graveyard defenders upgrade to the next tier.
 #        Default:     25 / 50 / 75  (= 500 / 1000 / 1500 scraps) (suggested: 12 / 24 / 36)
 #
@@ -299,6 +305,7 @@ IndividualProgression.DisableRDF = 0
 #        Default:     1 - Enabled
 #                     0 - Disabled
 #
+IndividualProgression.AV.Parity = 1
 IndividualProgression.AV.ScrapsSeasoned = 25
 IndividualProgression.AV.ScrapsVeteran  = 50
 IndividualProgression.AV.ScrapsChampion = 75
@@ -577,6 +584,30 @@ IndividualProgression.VanillaPvpEarnTitlesAfterVanilla = 0
 #                     1 - Enabled
 #
 IndividualProgression.VanillaPvpKeepAllEarnedTitles = 0
+
+# IndividualProgression.VanillaPvpKeepRankOnRaise
+#
+#        Description: A character keeps a PvP rank it has already been granted when VanillaPvpKillRequirement is raised above its kills:
+#                     the title, the ranked items and the PvP rank itself. New ranks need the new kill counts.
+#                     When disabled, raising the requirements takes ranks away, though VanillaPvpTitleFromAchievement still
+#                     gives the title of a rank whose achievement the character has.
+#
+#        Default:     1 - Enabled (this fork; Grimfeather's version behaves as 0)
+#                     0 - Disabled
+#
+IndividualProgression.VanillaPvpKeepRankOnRaise = 1
+
+# IndividualProgression.VanillaPvpTitleFromAchievement
+#
+#        Description: A character can use the title of the highest PvP rank whose achievement it has, if that is above its own rank.
+#                     It is only selected for a character already displaying a PvP rank title, or a bot.
+#                     With a module that shares achievements across the account, alts get the best rank title of their faction.
+#                     Only the title is shared: ranked items and the PvP rank itself still follow the character's own rank.
+#
+#        Default:     1 - Enabled (this fork; Grimfeather's version behaves as 0)
+#                     0 - Disabled
+#
+IndividualProgression.VanillaPvpTitleFromAchievement = 1
 
 # IndividualProgression.BotAccountsEarnPvPTitles
 #

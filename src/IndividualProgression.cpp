@@ -1159,7 +1159,47 @@ int8 IndividualProgression::GetRecordedVanillaPvpRank(Player* player) const
     return -1;
 }
 
-// Removes the rank titles the player is not entitled to, leaving the one rank they currently hold.
+// New ranks stop being earned at the Dark Portal unless the config extends it past Vanilla.
+bool IndividualProgression::CanEarnVanillaPvpRank(Player* player) const
+{
+    return VanillaPvpTitlesEarnPostVanilla || isBeforeProgression(player, PROGRESSION_PRE_TBC);
+}
+
+// The character's own rank, which the rank quests, ranked gear and the lifetime rank byte follow, or -1 for none.
+int8 IndividualProgression::GetHeldVanillaPvpRank(Player* player) const
+{
+    int8 recordedRank = GetRecordedVanillaPvpRank(player);
+    int8 earnedRank = GetEarnedVanillaPvpRank(player);
+
+    // Characters from before the rank quests have no record, so their kills stand in.
+    // Ranks Award is about to record count already, as the achievement hook runs while it is still recording.
+    if (recordedRank < 0 || (earnedRank > recordedRank && CanEarnVanillaPvpRank(player)))
+        recordedRank = earnedRank;
+
+    return VanillaPvpKeepRankOnRaise ? recordedRank : std::min(recordedRank, earnedRank);
+}
+
+// Highest rank whose achievement the character has, which may come from another character on the account, or -1.
+int8 IndividualProgression::GetAchievedVanillaPvpRank(Player* player) const
+{
+    if (!VanillaPvpTitleFromAchievement || !player || !player->IsInWorld())
+        return -1;
+
+    if (!VanillaPvpTitlesKeepPostVanilla && hasPassedProgression(player, PROGRESSION_PRE_TBC))
+        return -1;
+
+    TeamId teamId = player->GetTeamId(true);
+    if (teamId != TEAM_ALLIANCE && teamId != TEAM_HORDE)
+        return -1;
+
+    for (int8 rank = int8(IPP_PVP_RANK_COUNT) - 1; rank >= 0; --rank)
+        if (player->HasAchieved(AchievementData[rank].AchievementId[teamId]))
+            return rank;
+
+    return -1;
+}
+
+// Removes the rank titles and rank quests the character is not entitled to.
 void IndividualProgression::CleanUpVanillaPvpTitles(Player* player)
 {
     if (!player || !player->IsInWorld())
@@ -1173,21 +1213,15 @@ void IndividualProgression::CleanUpVanillaPvpTitles(Player* player)
     // Ranks are given up entirely once the player leaves Vanilla, unless configured to persist.
     bool dropAllRanks = !VanillaPvpTitlesKeepPostVanilla && hasPassedProgression(player, PROGRESSION_PRE_TBC);
 
-    // What the player was actually granted, capped by what their kills still entitle them to
-    // so that raising the configured requirements takes ranks back off them.
-    // Characters from before the rank quests existed have no record at all, so fall back to their kills for those.
-    int8 recordedRank = GetRecordedVanillaPvpRank(player);
-    int8 entitledRank = GetEarnedVanillaPvpRank(player);
-    int8 heldRank = (recordedRank < 0 || recordedRank > entitledRank) ? entitledRank : recordedRank;
-
-    int8 earnedRank = dropAllRanks ? -1 : heldRank;
+    int8 heldRank = dropAllRanks ? -1 : GetHeldVanillaPvpRank(player);
+    int8 titleRank = std::max(heldRank, GetAchievedVanillaPvpRank(player));
 
     // Vanilla gave a player the title of their current rank and nothing else,
     // which matters because killing a high ranked player paid more honor and a Grand Marshal had no way to hide behind a Private title.
     // Ranks below the current one are taken away unless the server opts out with VanillaPvpKeepAllEarnedTitles.
     for (int8 rank = 0; rank < int8(IPP_PVP_RANK_COUNT); ++rank)
     {
-        if (rank == earnedRank || (VanillaPvpKeepAllEarnedTitles && rank < earnedRank))
+        if (rank == titleRank || (VanillaPvpKeepAllEarnedTitles && rank < titleRank))
             continue;
 
         CharTitlesEntry const* titleEntry = sCharTitlesStore.LookupEntry(TitleData[rank].TitleId[teamId]);
@@ -1197,7 +1231,7 @@ void IndividualProgression::CleanUpVanillaPvpTitles(Player* player)
     }
 
     // Keep the hidden rank quests in step with the ranks the player still holds.
-    for (int8 rank = int8(IPP_PVP_RANK_COUNT) - 1; rank > earnedRank; --rank)
+    for (int8 rank = int8(IPP_PVP_RANK_COUNT) - 1; rank > heldRank; --rank)
     {
         uint32 questId = IPP_PVP_QUEST_BASE + rank + 1;
 
@@ -1211,73 +1245,102 @@ void IndividualProgression::AwardEarnedVanillaPvpTitles(Player* player)
     if (!player || !player->IsInWorld())
         return;
 
-    // New ranks stop being earned at the Dark Portal unless the config extends it past Vanilla.
-    if (!isBeforeProgression(player, PROGRESSION_PRE_TBC) && !VanillaPvpTitlesEarnPostVanilla)
+    TeamId teamId = player->GetTeamId(true);
+    if (teamId != TEAM_ALLIANCE && teamId != TEAM_HORDE)
+        return;
+
+    int8 heldRank = CanEarnVanillaPvpRank(player) ? GetHeldVanillaPvpRank(player) : -1;
+    CharTitlesEntry const* heldTitle = heldRank < 0 ? nullptr : sCharTitlesStore.LookupEntry(TitleData[heldRank].TitleId[teamId]);
+
+    if (heldTitle)
+    {
+        // Record every rank the player has reached in its hidden quest so the `conditions` table can gate ranked gear on it.
+        // SetTitle does nothing when the title is already known, so this settles after the first pass instead of churning on every zone change.
+        for (int8 rank = 0; rank <= heldRank; ++rank)
+        {
+            // A rank whose achievement is missing has its title granted for this pass,
+            // because ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK is credited off a known title.
+            // CleanUpVanillaPvpTitles takes it back straight after, and once the achievement is there the grant stops happening.
+            if (!player->HasAchieved(AchievementData[rank].AchievementId[teamId]))
+            {
+                if (CharTitlesEntry const* titleEntry = sCharTitlesStore.LookupEntry(TitleData[rank].TitleId[teamId]))
+                    player->SetTitle(titleEntry);
+            }
+
+            uint32 questId = IPP_PVP_QUEST_BASE + rank + 1;
+
+            if (player->GetQuestStatus(questId) != QUEST_STATUS_REWARDED)
+            {
+                if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
+                {
+                    player->AddQuest(quest, nullptr);
+                    player->CompleteQuest(questId);
+                    player->RewardQuest(quest, 0, player, false, false);
+                }
+            }
+        }
+
+        // The core credits each rank achievement from ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK, but only fires that when a title actually changes.
+        // Ask for it directly so a player whose title is already in place, yet lost the achievement to the old cleanup code, gets it credited back.
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK);
+
+        constexpr uint32 ALLIANCE_PVP_RANK_OFFSET = 4; // rank 1-4 are not used, need to add 4 to align with rank 1 = title ID 5
+        constexpr uint32 HORDE_PVP_RANK_OFFSET = 10;   // horde titles start at ID 15, need to subtract 10 to align with rank 1 = title ID 5
+
+        uint32 lifetimeRank = teamId == TEAM_ALLIANCE
+            ? heldTitle->ID + ALLIANCE_PVP_RANK_OFFSET
+            : heldTitle->ID - HORDE_PVP_RANK_OFFSET;
+
+        player->SetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_LIFETIME_MAX_PVP_RANK, uint8(lifetimeRank));
+    }
+
+    ShowVanillaPvpTitle(player);
+}
+
+// Makes the title rank's title available. CleanUpVanillaPvpTitles takes the others, so it has to run after this.
+void IndividualProgression::ShowVanillaPvpTitle(Player* player)
+{
+    if (!player || !player->IsInWorld())
         return;
 
     TeamId teamId = player->GetTeamId(true);
     if (teamId != TEAM_ALLIANCE && teamId != TEAM_HORDE)
         return;
 
-    int8 earnedRank = GetEarnedVanillaPvpRank(player);
-    if (earnedRank < 0)
+    bool canEarn = CanEarnVanillaPvpRank(player);
+    int8 achievedRank = GetAchievedVanillaPvpRank(player);
+
+    // Once ranks stop being earned, only a title shared by the account is still handed out or selected.
+    if (!canEarn && achievedRank < 0)
         return;
 
-    CharTitlesEntry const* highestTitle = sCharTitlesStore.LookupEntry(TitleData[earnedRank].TitleId[teamId]);
+    int8 titleRank = std::max(GetHeldVanillaPvpRank(player), achievedRank);
+    if (titleRank < 0)
+        return;
+
+    CharTitlesEntry const* highestTitle = sCharTitlesStore.LookupEntry(TitleData[titleRank].TitleId[teamId]);
     if (!highestTitle)
         return;
 
-    // Record every rank the player has reached in its hidden quest so the `conditions` table can gate ranked gear on it.
-    // SetTitle does nothing when the title is already known, so this settles after the first pass instead of churning on every zone change.
-    for (int8 rank = 0; rank <= earnedRank; ++rank)
+    // Vanilla showed the current rank and nothing else, so that is the only title handed out unless the server keeps all of them.
+    for (int8 rank = VanillaPvpKeepAllEarnedTitles ? 0 : titleRank; rank <= titleRank; ++rank)
     {
-        // Vanilla showed the current rank and nothing else, so that is the only title handed out unless the server keeps all of them.
-        // A lower rank whose achievement is missing is still granted for this pass,
-        // because ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK is credited off a known title.
-        // CleanUpVanillaPvpTitles takes it back straight after, and once the achievement is there the grant stops happening.
-        bool grantTitle = VanillaPvpKeepAllEarnedTitles || rank == earnedRank
-            || !player->HasAchieved(AchievementData[rank].AchievementId[teamId]);
+        if (!canEarn && rank > achievedRank)
+            break;
 
-        if (grantTitle)
-        {
-            if (CharTitlesEntry const* titleEntry = sCharTitlesStore.LookupEntry(TitleData[rank].TitleId[teamId]))
-                player->SetTitle(titleEntry);
-        }
-
-        uint32 questId = IPP_PVP_QUEST_BASE + rank + 1;
-
-        if (player->GetQuestStatus(questId) != QUEST_STATUS_REWARDED)
-        {
-            if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
-            {
-                player->AddQuest(quest, nullptr);
-                player->CompleteQuest(questId);
-                player->RewardQuest(quest, 0, player, false, false);
-            }
-        }
+        if (CharTitlesEntry const* titleEntry = sCharTitlesStore.LookupEntry(TitleData[rank].TitleId[teamId]))
+            player->SetTitle(titleEntry);
     }
-
-    // The core credits each rank achievement from ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK, but only fires that when a title actually changes.
-    // Ask for it directly so a player whose title is already in place, yet lost the achievement to the old cleanup code, gets it credited back.
-    player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK);
-
-    constexpr uint32 ALLIANCE_PVP_RANK_OFFSET = 4; // rank 1-4 are not used, need to add 4 to align with rank 1 = title ID 5
-    constexpr uint32 HORDE_PVP_RANK_OFFSET = 10;   // horde titles start at ID 15, need to subtract 10 to align with rank 1 = title ID 5
-
-    uint32 lifetimeRank = teamId == TEAM_ALLIANCE
-        ? highestTitle->ID + ALLIANCE_PVP_RANK_OFFSET
-        : highestTitle->ID - HORDE_PVP_RANK_OFFSET;
-
-    player->SetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_LIFETIME_MAX_PVP_RANK, uint8(lifetimeRank));
 
     uint32 chosenTitleId = player->GetUInt32Value(PLAYER_CHOSEN_TITLE);
     bool chosenIsPvpRank = chosenTitleId != 0 && chosenTitleId < 29; // PvP Titles go from 1 to 28.
 
-    // A player showing a rank title is moved to their current rank, since that is the only rank title they keep.
+    // A player showing a rank title is moved to their title rank, since that is the only rank title they keep.
     // With VanillaPvpKeepAllEarnedTitles on, a lower rank they picked themselves has to stick,
     // and they are only moved when the rank they had picked is one they no longer hold.
-    // Bots never pick for themselves, so they always show their current rank. A non-PvP title is left alone either way.
-    if (isBotAccount(player) || (chosenIsPvpRank && (!VanillaPvpKeepAllEarnedTitles || !player->HasTitle(chosenTitleId))))
+    // Bots never pick for themselves, so they always show their title rank. A non-PvP title is left alone either way.
+    if (player->HasTitle(highestTitle)
+        && (isBotAccount(player) || (chosenIsPvpRank && (!VanillaPvpKeepAllEarnedTitles || !player->HasTitle(chosenTitleId)))))
         player->SetCurrentTitle(highestTitle);
 }
 
@@ -1337,6 +1400,8 @@ private:
         sIndividualProgression->VanillaPvpTitlesKeepPostVanilla = sConfigMgr->GetOption<bool>("IndividualProgression.VanillaPvpTitlesPersistAfterVanilla", true);
         sIndividualProgression->VanillaPvpTitlesEarnPostVanilla = sConfigMgr->GetOption<bool>("IndividualProgression.VanillaPvpEarnTitlesAfterVanilla", false);
         sIndividualProgression->VanillaPvpKeepAllEarnedTitles = sConfigMgr->GetOption<bool>("IndividualProgression.VanillaPvpKeepAllEarnedTitles", false);
+        sIndividualProgression->VanillaPvpKeepRankOnRaise = sConfigMgr->GetOption<bool>("IndividualProgression.VanillaPvpKeepRankOnRaise", true);
+        sIndividualProgression->VanillaPvpTitleFromAchievement = sConfigMgr->GetOption<bool>("IndividualProgression.VanillaPvpTitleFromAchievement", true);
         sIndividualProgression->BotAccountsEarnPvPTitles = sConfigMgr->GetOption<bool>("IndividualProgression.BotAccountsEarnPvPTitles", false);
         sIndividualProgression->DisableRDF = sConfigMgr->GetOption<bool>("IndividualProgression.DisableRDF", false);
         sIndividualProgression->DisableQuestMarkers = sConfigMgr->GetOption<bool>("IndividualProgression.DisableQuestMarkers", true);
@@ -1370,6 +1435,7 @@ private:
         sIndividualProgression->broodCarapaceFragments = sConfigMgr->GetOption<uint32>("IndividualProgression.AQ.BroodCarapaceFragments", 200);
         sIndividualProgression->AllowVanillaRaidAccess = sConfigMgr->GetOption<bool>("IndividualProgression.AllowVanillaRaidAccess", true);
         sIndividualProgression->AutoAttune = sConfigMgr->GetOption<bool>("IndividualProgression.AutoAttune", false);
+        sIndividualProgression->AVParity = sConfigMgr->GetOption<bool>("IndividualProgression.AV.Parity", true);
     }
 
     static void LoadXpValues()
@@ -2040,6 +2106,64 @@ private:
         return feature;
     }
 
+    // Bracket 51-60 of Alterac Valley. av_creatures.sql and av_yeti_caves.sql put the spawns that depend on the key in two
+    // spawn groups; av.sql keeps copies of the conditions and drops of the quests from before patch 1.10.
+    static void ApplyAlteracValleySettings()
+    {
+        DatabaseFeature feature;
+        feature.noun = "Alterac Valley";
+        AddColumns(feature.columns, { "spawn_group_template" }, { "groupId", "groupFlags" });
+        AddColumns(feature.columns, { "conditions", "ipp_av_era_conditions" }, { "SourceTypeOrReferenceId", "SourceGroup", "SourceEntry", "SourceId", "ElseGroup",
+            "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1", "ConditionValue2", "ConditionValue3", "NegativeCondition", "ErrorType",
+            "ErrorTextId", "ScriptName", "Comment" });
+        AddColumns(feature.columns, { "player_loot_template", "ipp_av_era_player_loot" }, { "Entry", "Item", "Reference", "Chance", "QuestRequired",
+            "LootMode", "GroupId", "MinCount", "MaxCount", "Comment" });
+        AddColumns(feature.columns, { "disables" }, { "sourceType", "entry", "comment" });
+        if (MissingColumns(feature, feature.columns))
+            return;
+
+        bool const era = sIndividualProgression->AlteracValleyEraActive();
+        uint32 const active = 0;
+        uint32 const inactive = SPAWNGROUP_FLAG_MANUAL_SPAWN;
+        // Korrak's quests, which AzerothCore disables, and the racial trophies
+        std::string const quests = "7181, 7202, 7381, 7382, 7361, 7362, 7363, 7364, 7365, 7366, 7401, 7402, 7421, 7422, 7423, 7424, 7425, 7426, 7427, 7428";
+
+        // Named, because the copies keep their columns when an AzerothCore update adds one
+        std::string const conditionColumns = "`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, "
+            "`ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`";
+        std::string const lootColumns = "`Entry`, `Item`, `Reference`, `Chance`, `QuestRequired`, `LootMode`, `GroupId`, `MinCount`, `MaxCount`, `Comment`";
+
+        auto trans = WorldDatabase.BeginTransaction();
+        trans->Append("UPDATE `spawn_group_template` SET `groupFlags` = {} WHERE `groupId` = 3001", era ? active : inactive);
+        trans->Append("UPDATE `spawn_group_template` SET `groupFlags` = {} WHERE `groupId` = 3002", era ? inactive : active);
+        if (era)
+        {
+            trans->Append("DELETE FROM `disables` WHERE `sourceType` = 1 AND `entry` IN ({})", quests);
+            trans->Append("REPLACE INTO `conditions` ({0}) SELECT {0} FROM `ipp_av_era_conditions`", conditionColumns);
+            trans->Append("REPLACE INTO `player_loot_template` ({0}) SELECT {0} FROM `ipp_av_era_player_loot`", lootColumns);
+        }
+        else
+        {
+            trans->Append("REPLACE INTO `disables` (`sourceType`, `entry`, `comment`) SELECT 1, `ID`, 'Deprecated quest' FROM `quest_template` WHERE `ID` IN ({})", quests);
+            trans->Append("DELETE c FROM `conditions` c JOIN `ipp_av_era_conditions` e USING (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, "
+                "`ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`)");
+            trans->Append("DELETE p FROM `player_loot_template` p JOIN `ipp_av_era_player_loot` e USING (`Entry`, `Item`)");
+        }
+        WorldDatabase.DirectCommitTransaction(trans);
+
+        // A failed transaction is only logged. The drops are checked too, because the flags can be right from the last start.
+        QueryResult result = WorldDatabase.Query("SELECT COUNT(*) FROM `spawn_group_template` WHERE ((`groupId` = 3001 AND `groupFlags` = {}) OR (`groupId` = 3002 AND `groupFlags` = {})) "
+            "AND (SELECT COUNT(*) FROM `player_loot_template` p JOIN `ipp_av_era_player_loot` e USING (`Entry`, `Item`)) = {}",
+            era ? active : inactive, era ? inactive : active, era ? "(SELECT COUNT(*) FROM `ipp_av_era_player_loot`)" : "0");
+        if (!result || (*result)[0].Get<uint64>() != 2)
+        {
+            LOG_ERROR("module", "IndividualProgression: writing the Alterac Valley data failed, see the SQL errors above");
+            return;
+        }
+
+        LOG_INFO("module", "IndividualProgression: Alterac Valley 51-60 set to patch {}", era ? "1.12" : "3.3.5");
+    }
+
 public:
     IndividualPlayerProgression_WorldScript() : WorldScript("IndividualProgression_WorldScript") { }
 
@@ -2061,6 +2185,8 @@ public:
 
             static DatabaseFeature const professions = BuildProfessionFeature();
             ApplyDatabaseFeature(professions, sIndividualProgression->ProfessionsActive());
+
+            ApplyAlteracValleySettings();
         }
 
         if (sIndividualProgression->simpleConfigOverride)

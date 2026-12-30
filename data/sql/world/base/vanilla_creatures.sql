@@ -6,7 +6,7 @@ INSERT IGNORE INTO `ipp_prof_creature_template` (`entry`) VALUES (908), (1241), 
 (7866), (7867), (7868), (7869), (7871), (7944), (7946), (7948), (7949), (8126), (8128), (8153), (8736), (11025), (11031), (11037),
 (11052), (11072), (11073), (11074), (11097), (11098), (11146), (12025), (12032), (12961);
 -- av.sql and av_mines.sql recreate creature_template rows this file adjusts, so it
--- has to run again whenever one of them changes.
+-- has to run again whenever one of them changes: change this file too.
 
 /*  Flesh Eater  */
 UPDATE `creature_template` SET `speed_walk` = 0.777776 WHERE `entry` = 3;

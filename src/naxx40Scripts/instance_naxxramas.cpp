@@ -28,6 +28,13 @@
 #include "Map.h"
 #include "WorldSession.h"
 
+// The linker keeps this file's instance_naxxramas and npc_mr_bigglesworth instead of the core's, so they
+// run in 10 and 25 too. Outside 10 Heroic (Naxxramas 40) they must do what the core's do.
+static bool IsNaxx40(Map const* map)
+{
+    return map->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC;
+}
+
 BossBoundaryData const boundaries =
 {
     /* Arachnid Quarter */
@@ -112,7 +119,6 @@ static DoorData const doorData[]
     { GO_HEIGAN_ENTRY_GATE,      BOSS_NOTH,       DOOR_TYPE_PASSAGE },
     { GO_HEIGAN_ENTRY_GATE,      BOSS_HEIGAN,     DOOR_TYPE_ROOM    },
     { GO_HEIGAN_EXIT_GATE,       BOSS_HEIGAN,     DOOR_TYPE_PASSAGE },
-    { GO_HEIGAN_EXIT_GATE_40,    BOSS_HEIGAN,     DOOR_TYPE_PASSAGE },
     { GO_LOATHEB_GATE,           BOSS_HEIGAN,     DOOR_TYPE_PASSAGE },
     { GO_LOATHEB_GATE,           BOSS_LOATHEB,    DOOR_TYPE_ROOM    },
     { GO_PLAGUE_EYE_PORTAL,      BOSS_LOATHEB,    DOOR_TYPE_PASSAGE },
@@ -139,6 +145,13 @@ static DoorData const doorData[]
     { 0,                         0,               DOOR_TYPE_ROOM    }
 };
 
+// The core leaves this old exit door open in 10 and 25.
+static DoorData const doorDataNX40[]
+{
+    { GO_HEIGAN_EXIT_GATE_40,    BOSS_HEIGAN,     DOOR_TYPE_PASSAGE },
+    { 0,                         0,               DOOR_TYPE_ROOM    }
+};
+
 static ObjectData const creatureData[]
 {
     { NPC_PATCHWERK,       DATA_PATCHWERK_BOSS       },
@@ -147,6 +160,7 @@ static ObjectData const creatureData[]
     { NPC_THADDIUS,        DATA_THADDIUS_BOSS        },
     { NPC_RAZUVIOUS,       DATA_RAZUVIOUS_BOSS       },
     { NPC_GOTHIK,          DATA_GOTHIK_BOSS          },
+    { NPC_HEIGAN,          DATA_HEIGAN_BOSS          },
     { NPC_BARON_RIVENDARE, DATA_BARON_RIVENDARE_BOSS },
     { NPC_SIR_ZELIEK,      DATA_SIR_ZELIEK_BOSS      },
     { NPC_LADY_BLAUMEUX,   DATA_LADY_BLAUMEUX_BOSS   },
@@ -206,8 +220,11 @@ public:
         LoadBossBoundaries(boundaries);
         
         // NX40 specific data
-        if (instance->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
+        if (IsNaxx40(instance))
+        {
+            LoadDoorData(doorDataNX40);
             LoadObjectData(creatureDataNX40, gameObjectData);
+        }
 
         // GameObjects
         for (auto& i : _heiganEruption)
@@ -412,7 +429,7 @@ public:
 
     bool CheckAchievementCriteriaMeet(uint32 criteria_id, Player const*  /*source*/, Unit const*  /*target*/, uint32  /*miscvalue1*/) override
     {
-        if (instance->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
+        if (IsNaxx40(instance))
             return false; // No achievements in Naxx 40
 
         switch (criteria_id)
@@ -471,20 +488,47 @@ public:
             case ACHIEV_CRITERIA_THE_HUNDRED_CLUB_25_PLAYER:
                 return _sapphironAchievement;
             case ACHIEV_CRITERIA_THE_UNDYING_KELTHUZAD:
-            case ACHIEV_CRITERIA_THE_UNDYING_THE_FOUR_HORSEMEN:
-            case ACHIEV_CRITERIA_THE_UNDYING_MAEXXNA:
-            case ACHIEV_CRITERIA_THE_UNDYING_LOATHEB:
-            case ACHIEV_CRITERIA_THE_UNDYING_THADDIUS:
             case ACHIEV_CRITERIA_THE_IMMORTAL_KELTHUZAD:
+            case ACHIEV_CRITERIA_THE_UNDYING_THE_FOUR_HORSEMEN:
             case ACHIEV_CRITERIA_THE_IMMORTAL_THE_FOUR_HORSEMEN:
+            case ACHIEV_CRITERIA_THE_UNDYING_MAEXXNA:
             case ACHIEV_CRITERIA_THE_IMMORTAL_MAEXXNA:
+            case ACHIEV_CRITERIA_THE_UNDYING_LOATHEB:
             case ACHIEV_CRITERIA_THE_IMMORTAL_LOATHEB:
+            case ACHIEV_CRITERIA_THE_UNDYING_THADDIUS:
             case ACHIEV_CRITERIA_THE_IMMORTAL_THADDIUS:
-                for (int i = 0; i < MAX_ENCOUNTERS; ++i)
-                    if (GetBossState(i) != DONE)
+            {
+                uint32 currentBoss;
+                switch (criteria_id)
+                {
+                    case ACHIEV_CRITERIA_THE_UNDYING_KELTHUZAD:
+                    case ACHIEV_CRITERIA_THE_IMMORTAL_KELTHUZAD:
+                        currentBoss = BOSS_KELTHUZAD;
+                        break;
+                    case ACHIEV_CRITERIA_THE_UNDYING_THE_FOUR_HORSEMEN:
+                    case ACHIEV_CRITERIA_THE_IMMORTAL_THE_FOUR_HORSEMEN:
+                        currentBoss = BOSS_HORSEMAN;
+                        break;
+                    case ACHIEV_CRITERIA_THE_UNDYING_MAEXXNA:
+                    case ACHIEV_CRITERIA_THE_IMMORTAL_MAEXXNA:
+                        currentBoss = BOSS_MAEXXNA;
+                        break;
+                    case ACHIEV_CRITERIA_THE_UNDYING_LOATHEB:
+                    case ACHIEV_CRITERIA_THE_IMMORTAL_LOATHEB:
+                        currentBoss = BOSS_LOATHEB;
+                        break;
+                    default:
+                        currentBoss = BOSS_THADDIUS;
+                        break;
+                }
+
+                // The boss being killed is not DONE yet when its criteria are checked.
+                for (uint32 i = 0; i < MAX_ENCOUNTERS; ++i)
+                    if (i != currentBoss && GetBossState(i) != DONE)
                         return false;
 
                 return !GetPersistentData(PERSISTENT_DATA_IMMORTAL_FAIL);
+            }
             default:
                 return false;
         }
@@ -535,12 +579,16 @@ public:
                 // pull all the trash if not killed
                 if (Creature* patchwerk = GetCreature(DATA_PATCHWERK_BOSS))
                 {
-                    for (auto& itr : _patchwerkRoomTrash)
-                    {
-                        Creature* trash = ObjectAccessor::GetCreature(*patchwerk, itr);
-                        if (trash && trash->IsAlive() && !trash->IsInCombat())
-                            trash->AI()->AttackStart(patchwerk->GetVictim());
-                    }
+                    // GetVictim() is null when the pull sets IN_PROGRESS; Naxxramas 40 is left on it.
+                    Unit* target = IsNaxx40(instance) ? patchwerk->GetVictim()
+                                                      : patchwerk->GetThreatMgr().GetCurrentVictim();
+                    if (target)
+                        for (auto& itr : _patchwerkRoomTrash)
+                        {
+                            Creature* trash = ObjectAccessor::GetCreature(*patchwerk, itr);
+                            if (trash && trash->IsAlive() && !trash->IsInCombat())
+                                trash->AI()->AttackStart(target);
+                        }
                 }
 
                 break;
@@ -615,6 +663,7 @@ public:
                     case NOT_STARTED:
                     {
                         _horsemanAchievement = true;
+                        _events.CancelEvent(EVENT_AND_THEY_WOULD_ALL_GO_DOWN_TOGETHER);
 
                         if (!horsemanKilled)
                             break;
@@ -712,7 +761,10 @@ public:
                     break;
 
                 instance->PlayDirectSoundToMap(SOUND_SCREAM + urand(0, 3));
-                return _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 2min, 2min + 30s);
+                if (IsNaxx40(instance))
+                    return _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 2min, 2min + 30s);
+
+                return _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 5min, 10min);
             }
             case EVENT_AND_THEY_WOULD_ALL_GO_DOWN_TOGETHER:
                 _horsemanAchievement = false;
@@ -797,14 +849,16 @@ private:
     bool _horsemanAchievement;
 };
 
-class npc_mr_bigglesworth : public NullCreatureAI
+// The core's cat is a critter and flees when attacked; the one in Naxxramas 40 stands still.
+template <class BaseAI>
+class npc_mr_bigglesworth_ipp : public BaseAI
 {
 public:
-    npc_mr_bigglesworth(Creature* c) : NullCreatureAI(c) { }
+    npc_mr_bigglesworth_ipp(Creature* c) : BaseAI(c) { }
 
     void JustDied(Unit* /*killer*/) override
     {
-        InstanceScript* instance = me->GetInstanceScript();
+        InstanceScript* instance = this->me->GetInstanceScript();
         if (!instance)
             return;
 
@@ -815,6 +869,14 @@ public:
         kelThuzard->AI()->Talk(SAY_CAT_DIED);
     }
 };
+
+static CreatureAI* GetMrBigglesworthAI(Creature* creature)
+{
+    if (IsNaxx40(creature->GetMap()))
+        return GetNaxxramasAI<npc_mr_bigglesworth_ipp<NullCreatureAI>>(creature);
+
+    return GetNaxxramasAI<npc_mr_bigglesworth_ipp<CritterAI>>(creature);
+}
 
 class npc_living_poison : public NullCreatureAI
 {
@@ -934,7 +996,7 @@ private:
 void AddSC_instance_naxxramas()
 {
     RegisterInstanceScript(instance_naxxramas, NaxxramasMapId);
-    RegisterNaxxramasCreatureAI(npc_mr_bigglesworth);
+    new FactoryCreatureScript<CreatureAI, &GetMrBigglesworthAI>("npc_mr_bigglesworth");
     RegisterNaxxramasCreatureAI(npc_living_poison);
     RegisterNaxxramasCreatureAI(npc_naxxramas_trigger);
     new at_naxxramas_hub_portal();
